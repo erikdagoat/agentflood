@@ -1,14 +1,15 @@
 {
-  "name": "swarm",
-  "version": "0.3.0",
+  "name": "agentflood",
+  "version": "0.4.0",
   "description": "One prompt becomes a team of agents that build in parallel, talk on a shared board and check each other's work, live beside your chat.",
   "author": {
     "name": "erikdagoat"
   },
-  "homepage": "https://github.com/erikdagoat/claude-code-swarm",
-  "repository": "https://github.com/erikdagoat/claude-code-swarm",
+  "homepage": "https://github.com/erikdagoat/agentflood",
+  "repository": "https://github.com/erikdagoat/agentflood",
   "license": "MIT",
   "keywords": [
+    "agentflood",
     "agents",
     "swarm",
     "multi-agent",

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Shared message board for a swarm.
+// Shared message board for a team.
 //   board.js init <dir> "<title>" "<task>"
 //   board.js setup <dir> <plan.json | ->
 //   board.js post <dir> <from> "<message>"            (use - to read the message from stdin)
@@ -55,7 +55,7 @@ function wait(name, f) {
   const end = Date.now() + Math.min(+f.timeout || 540, 590) * 1000;
   L.setMember(dir, me, { state: 'waiting', arrived: true, waiter: process.pid });
   const tick = () => {
-    if ((L.member(dir, me) || {}).state === 'killed') return console.log('You were removed from the swarm. Finish now.');
+    if ((L.member(dir, me) || {}).state === 'killed') return console.log('You were removed from the team. Finish now.');
     const all = L.posts(dir, since);
     const channel = (L.member(dir, me) || {}).channel;
     const found = all.filter(p => p.from !== me && (L.mentions(p.text, me) || (channel && p.text.includes('@#' + channel))));
@@ -142,14 +142,14 @@ if (cmd === 'init') {
   if (!name) usage();
   wait(name, flags(more));
 } else if (cmd === 'monitor') {
-  // Stays quiet while the swarm moves. Exits when an agent is blocked or a finished one is needed, or posts once and exits if the swarm stalls.
+  // Stays quiet while the team moves. Exits when an agent is blocked or a finished one is needed, or posts once and exits if the team stalls.
   const f = flags(rest);
   const quiet = (+f.quiet || 180) * 1000, stuck = (+f.stuck || 900) * 1000, held = (+f.held || 300) * 1000, arrive = (+f.arrive || 180) * 1000;
   const started = Date.now(), seen = new Map();
   L.setMember(dir, 'monitor', { state: 'waiting', doing: 'watches for stalls' });
   const tick = () => {
     const all = L.posts(dir);
-    if (all.some(p => p.from === 'coordinator' && /^@all CLOSE\b/.test(p.text))) return console.log('Swarm closed.');
+    if (all.some(p => p.from === 'coordinator' && /^@all CLOSE\b/.test(p.text))) return console.log('Board closed.');
     // Posts do not wake the coordinator; this does.
     const read = (L.member(dir, 'coordinator') || {}).read || 0;
     const blocked = all.filter(p => p.n > read && p.from !== 'coordinator' && p.from !== 'monitor' && /@coordinator\b[^\n]{0,40}\bBLOCKED\b/.test(p.text));
@@ -208,7 +208,7 @@ if (cmd === 'init') {
   L.setMember(dir, name, fields);
   // Nobody may go on waiting for an agent that is gone.
   if (state === 'killed' && before && before.state !== 'killed')
-    console.log('posted #' + L.post(dir, 'coordinator', `@all ${L.cleanName(name)} has left the swarm. If you were waiting for it, take @coordinator as its replacement: post your result there and finish.`));
+    console.log('posted #' + L.post(dir, 'coordinator', `@all ${L.cleanName(name)} has left the team. If you were waiting for it, take @coordinator as its replacement: post your result there and finish.`));
 } else {
   usage();
 }

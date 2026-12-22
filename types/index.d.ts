@@ -16,6 +16,6 @@ export type View = {
 
 declare module 'claude-code' {
   interface PluginState {
-    swarm: { board: Shaped<Board | null>; view: Shaped<View> }
+    agentflood: { board: Shaped<Board | null>; view: Shaped<View> }
   }
 }

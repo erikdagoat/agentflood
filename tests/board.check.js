@@ -16,7 +16,7 @@ const run = (args, input) => new Promise(done => {
 const later = ms => new Promise(r => setTimeout(r, ms));
 
 async function board(t, names = ['maker', 'verifier']) {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-')), 'run');
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-')), 'run');
   t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
   const plan = {
     title: 'check', tasks: names.map(n => ({ id: 't-' + n, group: 'g', title: n, owner: n })),
@@ -38,7 +38,7 @@ test('a blocked agent wakes the coordinator, once', async t => {
   await run(['read', dir, '--as', 'coordinator']);
   const again = run(['monitor', dir]);
   await run(['close', dir]);
-  assert.match((await again).out, /^Swarm closed/);
+  assert.match((await again).out, /^Board closed/);
 });
 
 test('a post for an agent that has finished wakes the coordinator, one for an agent that waits does not', async t => {
@@ -52,7 +52,7 @@ test('a post for an agent that has finished wakes the coordinator, one for an ag
   await run(['read', dir, '--as', 'coordinator']);
   const again = run(['monitor', dir]);
   await run(['post', dir, 'coordinator', '@all CLOSE']);
-  assert.match((await again).out, /^Swarm closed/);
+  assert.match((await again).out, /^Board closed/);
   await helper;
 });
 
@@ -72,7 +72,7 @@ test('an agent that never arrives is reported, and leaving frees who waits for i
   const waiting = run(['wait', dir, 'maker', '--timeout', '20']);
   await later(300);
   await run(['member', dir, 'verifier', 'killed']);
-  assert.match((await waiting).out, /verifier has left the swarm/);
+  assert.match((await waiting).out, /verifier has left the team/);
 });
 
 test('a verifier cannot mark done what it did not check', async t => {

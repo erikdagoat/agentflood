@@ -1,14 +1,14 @@
 {
-  "name": "swarm-marketplace",
+  "name": "agentflood",
   "owner": {
     "name": "erikdagoat"
   },
   "metadata": {
-    "description": "Swarm, a team of Claude Code agents from one prompt."
+    "description": "AgentFlood: a team of Claude Code agents from one prompt."
   },
   "plugins": [
     {
-      "name": "swarm",
+      "name": "agentflood",
       "source": "./",
       "description": "One prompt becomes a team of agents that build in parallel, talk on a shared board and check each other's work."
     }

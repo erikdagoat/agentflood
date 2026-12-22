@@ -69,7 +69,7 @@ function inspect() {
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-look-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-look-'));
   const child = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', 'about:blank'], { stdio: 'ignore' });
   child.on('error', e => quit(`The browser did not start: ${e.message}`));
   const done = async code => {

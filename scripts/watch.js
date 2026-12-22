@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The terminal board: roster, posts, message.  watch.js [dir]  (newest run under .swarm if no dir)
+// The terminal board: roster, posts, message.  watch.js [dir]  (newest run under .agentflood if no dir)
 const readline = require('readline');
 const L = require('./lib');
 const { fs, path } = L;
@@ -8,12 +8,12 @@ let dir = process.argv[2];
 if (!dir) {
   let runs = [];
   try {
-    runs = fs.readdirSync('.swarm').map(d => path.join('.swarm', d))
+    runs = fs.readdirSync('.agentflood').map(d => path.join('.agentflood', d))
       .filter(d => L.numbers(d).length).sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs);
   } catch {}
   dir = runs.pop();
 }
-if (!dir || !process.stdin.isTTY) { console.error('Run in a terminal, in a project where a swarm has run.'); process.exit(1); }
+if (!dir || !process.stdin.isTTY) { console.error('Run in a terminal, in a project where a team has run.'); process.exit(1); }
 
 let sel = 0, follow = true, show = true, zoom = false, filter = null, scroll = 0;
 const c = (n, s) => `\x1b[${n}m${s}\x1b[0m`;
@@ -29,7 +29,7 @@ function draw() {
   if (follow) sel = posts.length - 1;
   sel = Math.max(0, Math.min(sel, posts.length - 1));
   const line = c(90, '─'.repeat(w));
-  const out = [`${c('1;34', 'Swarm board')} "${safe(L.title(dir))}" · ${all.length} posts · ${c(32, `[follow: ${follow ? 'on' : 'off'}]`)}`, line];
+  const out = [`${c('1;34', 'AgentFlood board')} "${safe(L.title(dir))}" · ${all.length} posts · ${c(32, `[follow: ${follow ? 'on' : 'off'}]`)}`, line];
   if (!zoom) {
     out.push(`${c(1, 'Roster')} · ${members.length} members, ${members.filter(m => m.state === 'waiting').length} waiting`);
     for (const m of members) {

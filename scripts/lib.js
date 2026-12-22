@@ -1,4 +1,4 @@
-// Reading and writing a swarm board folder. Used by board.js, server.js and watch.js.
+// Reading and writing a team board folder. Used by board.js, server.js and watch.js.
 const fs = require('fs');
 const path = require('path');
 

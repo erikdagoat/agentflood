@@ -1,13 +1,13 @@
 ---
-description: Split a task across named agents working in parallel, with a shared message board and a verifier. Use when the user types /swarm:swarm or asks for a swarm.
+description: Split a task across named agents working in parallel, with a shared message board and a verifier. Use when the user types /agentflood:flood, or asks to flood a job or for a swarm of agents.
 argument-hint: <task>
 ---
 
-# Swarm
+# AgentFlood
 
 Task: $ARGUMENTS
 
-If the task is empty, ask what the swarm should do and stop. If it is just `board`, use the `swarm:board` skill instead.
+If the task is empty, ask what the team should do and stop. If it is just `board`, use the `agentflood:board` skill instead.
 
 **Use your best judgment and do not stop to ask.** Settle unclear points yourself, from the project first, and list your assumptions in the report. Ask the user only when the work cannot go on without something only they know or can allow.
 
@@ -15,7 +15,7 @@ You are now the **coordinator**. You split, brief, route and report. You do not 
 
 ## 1. Split
 
-Look at the project only enough to split the task. **The task sets the team size; there is no fixed number.** Count the pieces that can run at the same time (files, packages, pages, research questions), and give each its own worker. A small job may need 2; a large one may need 15 or more. Do not merge separate pieces to keep the team small, and do not invent pieces to make it bigger: each worker costs tokens, so a piece too small to be worth briefing joins a related one. Start later waves as earlier work unblocks them, and add workers mid-run when new work turns up. Each worker owns its own files. No file has two owners. If the task does not split (one file, or each step needs the one before), say so in one line and just do it yourself, without a swarm.
+Look at the project only enough to split the task. **The task sets the team size; there is no fixed number.** Count the pieces that can run at the same time (files, packages, pages, research questions), and give each its own worker. A small job may need 2; a large one may need 15 or more. Do not merge separate pieces to keep the team small, and do not invent pieces to make it bigger: each worker costs tokens, so a piece too small to be worth briefing joins a related one. Start later waves as earlier work unblocks them, and add workers mid-run when new work turns up. Each worker owns its own files. No file has two owners. If the task does not split (one file, or each step needs the one before), say so in one line and just do it yourself, without a team.
 
 Give the team whatever roles the task needs, not only builders: for example a researcher who reads the code first, a test writer, or a docs writer. Name each worker for its piece (`parser`, `api-tests`, `docs`). Add one `verifier` for every 2 to 4 workers (`verifier`, `verifier-2`).
 
@@ -23,12 +23,12 @@ Give the team whatever roles the task needs, not only builders: for example a re
 
 **Check access first.** Run each of these once, in a harmless form: the board command (`node "${CLAUDE_PLUGIN_ROOT}/scripts/board.js"` with nothing after it only prints its usage), the test runner (`node --test --help`, not just `node --version`), the build tool, and for a web app `node "${CLAUDE_PLUGIN_ROOT}/scripts/look.js"` with nothing after it.
 
-- **The board command is refused:** there is no swarm without it. Start no agents. Tell the user the rule that allows it, `"Bash(node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.js\":*)"`, and stop.
+- **The board command is refused:** there is no team without it. Start no agents. Tell the user the rule that allows it, `"Bash(node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.js\":*)"`, and stop.
 - **Another command is refused or missing:** if the user can answer, ask now. Otherwise plan around it, or stop if the job cannot be done without it. Tell the user before you start the team what will not be checked, and why.
 
 Agents can be allowed less than you, because an approval you got may have been for that one command only and a background agent may not be able to ask. So each one also checks at its own start.
 
-Pick a short id for this run. The board lives at `.swarm/<id>/` in the project. Use its **absolute path** everywhere.
+Pick a short id for this run. The board lives at `.agentflood/<id>/` in the project. Use its **absolute path** everywhere.
 
 Write the plan with the Write tool to `<board>/plan.json`. Do not put it in the command: Claude Code cannot check JSON inside a command, so it would ask or refuse even where a rule allows it.
 
@@ -58,23 +58,23 @@ Each agent starts cold: it has not seen this conversation or the files you read.
 
 Judge by the cost of getting the piece wrong, not only its size. Give the verifier a model at least as strong as the work it checks. If a worker fails the same check twice, replace it with one on a stronger model. Do not pick a model costlier than your own unless the user asks. A model the user names always wins. Tell the user which model each member got.
 
-Start the web copy of the board in the background (Bash with run_in_background) and read the URL it prints. **Do not open it**, in the browser pane or anywhere else: the Swarm panel is already the live view.
+Start the web copy of the board in the background (Bash with run_in_background) and read the URL it prints. **Do not open it**, in the browser pane or anywhere else: the AgentFlood panel is already the live view.
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/server.js" "<board>"
 
-The Swarm panel opens beside the chat by itself when the board appears (`/swarm-panel` reopens it), so the web page is a backup.
+The AgentFlood panel opens beside the chat by itself when the board appears (`/flood-panel` reopens it), so the web page is a backup.
 
-Then tell the user: the team (name and piece), and **Open the Swarm UI:** the URL. A terminal view is `node "${CLAUDE_PLUGIN_ROOT}/scripts/watch.js" "<board>"`, which the user runs in their own terminal.
+Then tell the user: the team (name and piece), and **Open the AgentFlood board:** the URL. A terminal view is `node "${CLAUDE_PLUGIN_ROOT}/scripts/watch.js" "<board>"`, which the user runs in their own terminal.
 
 For a pool of similar workers, number them (`fix-1` to `fix-4`); `@fix` mentions them all.
 
 ## 3. Work
 
-Start the monitor in the background (Bash with run_in_background). It exits when an agent is blocked, a finished agent is needed again, or the swarm stalls, which is what wakes you; posts alone do not:
+Start the monitor in the background (Bash with run_in_background). It exits when an agent is blocked, a finished agent is needed again, or the team stalls, which is what wakes you; posts alone do not:
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/board.js" monitor "<board>"
 
-Then start **all of them, verifiers included,** in one message, in the background, with the `swarm:swarm-worker` or `swarm:swarm-verifier` agent type. They must run at the same time so they can talk on the board. Each prompt gives: its name, the absolute board path, the full command `node "${CLAUDE_PLUGIN_ROOT}/scripts/board.js"`, its brief, and the names of its teammates. Verifiers also get who owns what, and the user's request in the user's own words, so they check against that and not only against your plan. Keep each prompt short.
+Then start **all of them, verifiers included,** in one message, in the background, with the `agentflood:worker` or `agentflood:verifier` agent type. They must run at the same time so they can talk on the board. Each prompt gives: its name, the absolute board path, the full command `node "${CLAUDE_PLUGIN_ROOT}/scripts/board.js"`, its brief, and the names of its teammates. Verifiers also get who owns what, and the user's request in the user's own words, so they check against that and not only against your plan. Keep each prompt short.
 
 Pass each member's model to the Agent tool. If several must edit or build at once in a git repository and the user agrees, start them with `isolation: "worktree"`; have each commit on its own branch and land it before you remove it.
 
@@ -89,7 +89,7 @@ Act on a stall the same turn: read the posts, then name who does the next step. 
 - **A hook:** name the hook. No rule will help.
 - **"can't be checked":** the wording of the command, not the user's choice. Have the agent send it in plainer words.
 
-Do not change settings or get round the block yourself. If the agent has finished because it could not use the board, run `board.js member "<board>" <name> killed` at once: that tells the teammates waiting for it to hand over to you instead, and without it the swarm freezes. Keep the rest of the team working. You may run a check for a blocked verifier, but then it is your check and not an independent one.
+Do not change settings or get round the block yourself. If the agent has finished because it could not use the board, run `board.js member "<board>" <name> killed` at once: that tells the teammates waiting for it to hand over to you instead, and without it the team freezes. Keep the rest of the team working. You may run a check for a blocked verifier, but then it is your check and not an independent one.
 
 **When a run was interrupted** (the app closed, or the user says to carry on), every agent, the monitor and the web copy stopped with it; the board and the files did not. Read the board, start the web copy and the monitor again, and resume with SendMessage every agent whose work has not passed yet, the ones that had finished included, since the verifier may send work back to them. If one cannot be resumed, start a new one under a new name, tell it which files already exist, and set the old one `killed`.
 
@@ -103,7 +103,7 @@ Agents stay on the board and answer each other without you. Each time one finish
 
 Answer anything addressed to you by posting to the board. If a finished agent is mentioned and needs to act, resume it with SendMessage and include the post. On a stall, find who is stuck, unblock them with a post, and start the monitor again. Do not poll; wait for a completion notice.
 
-If the user gives new instructions while the swarm runs, post them to the right workers.
+If the user gives new instructions while the team runs, post them to the right workers.
 
 ## 5. Close
 

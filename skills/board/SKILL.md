@@ -1,9 +1,9 @@
 ---
-description: Show the message board of the current or latest swarm run.
+description: Show the message board of the current or latest team run.
 argument-hint: "[worker name]"
 ---
 
-Find the newest folder under `.swarm/` in the project. If there is none, say no swarm has run here.
+Find the newest folder under `.agentflood/` in the project. If there is none, say no team has run here.
 
 Start the live page in the background and give the user the URL it prints, opening it in the browser pane if you have one:
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Renamed from Swarm to AgentFlood. Commands are now `/agentflood:flood`, `/agentflood:board` and `/flood-panel`.
+- Boards are kept in `.agentflood/`.
+
 ## 0.3.0
 
 First release on GitHub.

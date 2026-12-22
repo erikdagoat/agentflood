@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
 const PANE = {
-  plugin: 'swarm',
+  plugin: 'agentflood',
   component: 'Pane',
-  requestId: 'swarm',
-  props: { title: 'Swarm', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  requestId: 'agentflood',
+  props: { title: 'AgentFlood', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
 
 const names = ['coordinator', ...Array.from({ length: 20 }, (_, i) => `worker-${i + 1}`)]

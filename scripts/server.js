@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Serves the live Swarm page for one board, on this computer only.
+// Serves the live AgentFlood page for one board, on this computer only.
 //   server.js <dir> [port] [seconds to stay after the run closes]
 const http = require('http');
 const L = require('./lib');
@@ -27,7 +27,7 @@ server.on('error', e => {
   if (e.code === 'EADDRINUSE' && port < 8290) server.listen(++port, '127.0.0.1');
   else throw e;
 });
-server.on('listening', () => console.log(`Open the Swarm UI: http://127.0.0.1:${port}/`));
+server.on('listening', () => console.log(`Open the AgentFlood board: http://127.0.0.1:${port}/`));
 server.listen(port, '127.0.0.1');
 // Stop when no page has been open for a while: ten minutes once the run is closed, two hours before that.
 const after = (+process.argv[4] || 600) * 1000;

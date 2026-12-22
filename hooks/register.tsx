@@ -4,10 +4,10 @@ import type { Register } from 'claude-code'
 import type { Board, Member, Post, Task, View } from '../types'
 import { FRAME, avatar, bar, color, giveColors, hive, ring, spinner, strip, memberOf, mentioned, mentions } from './art'
 
-const PANE = 'swarm'
-const boardAtom = atom({ plugin: 'swarm', key: 'board' } as const, null as Board | null, { shape: 'board-2' })
+const PANE = 'agentflood'
+const boardAtom = atom({ plugin: 'agentflood', key: 'board' } as const, null as Board | null, { shape: 'board-2' })
 const viewAtom = atom(
-  { plugin: 'swarm', key: 'view' } as const,
+  { plugin: 'agentflood', key: 'view' } as const,
   { tab: 'graph', member: '', query: '', graph: 'hive', at: null, playing: false, page: 0, open: 0, thread: '' } as View,
   { shape: 'view-3' },
 )
@@ -40,10 +40,10 @@ export const register: Register = on => {
       (await Promise.all((await list(path)).filter(f => f.name.endsWith('.json')).map(f => json<T>(`${path}/${f.name}`))))
         .filter((x): x is Awaited<T> => x !== null)
 
-    // The newest run under .swarm, by when it last had a post.
+    // The newest run under .agentflood, by when it last had a post.
     const newest = async () => {
       if (pinned) return pinned
-      const root = `${await $.session.cwd()}/.swarm`
+      const root = `${await $.session.cwd()}/.agentflood`
       let best = ''
       let when = 0
       for (const run of await list(root)) {
@@ -78,7 +78,7 @@ export const register: Register = on => {
       const meta = await json<Pick<Board, 'title' | 'goal' | 'task' | 'groups'>>(`${dir}/meta.json`)
       const board: Board = {
         dir,
-        title: meta?.title ?? 'Swarm',
+        title: meta?.title ?? 'AgentFlood',
         goal: meta?.goal,
         task: meta?.task,
         groups: meta?.groups,
@@ -95,11 +95,11 @@ export const register: Register = on => {
       // Open by itself once for each run that is still going.
       if (isLive && opened !== dir) {
         opened = dir
-        void $.ui.open({ id: PANE, title: 'Swarm' })
+        void $.ui.open({ id: PANE, title: 'AgentFlood' })
       }
     }
 
-    await $.command.register({ name: 'swarm-panel', description: 'Show the swarm panel (optionally for a board folder)' })
+    await $.command.register({ name: 'flood-panel', description: 'Show the team panel (optionally for a board folder)' })
     let busy = false
     $.clock.every(1000, () => {
       if (busy) return
@@ -122,13 +122,13 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'swarm-panel' }, async ($, e) => {
+  on('command.run', { command: 'flood-panel' }, async ($, e) => {
     pinned = e.args.trim().replace(/^"|"$/g, '')
     shown = ''
-    const seat = await $.ui.open({ id: PANE, title: 'Swarm' })
+    const seat = await $.ui.open({ id: PANE, title: 'AgentFlood' })
     // Say what the app answered, so a panel that never shows is not reported as open.
-    if (!seat.isPlaced) return { text: `The app did not show the Swarm panel: ${seat.reason}` }
-    return { text: 'Swarm panel opened. It fills in when a swarm has posted in this folder, or give it a board: /swarm-panel <board folder>' }
+    if (!seat.isPlaced) return { text: `The app did not show the AgentFlood panel: ${seat.reason}` }
+    return { text: 'AgentFlood panel opened. It fills in when a team has posted in this folder, or give it a board: /flood-panel <board folder>' }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -136,7 +136,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = ui
     const board = await read($, boardAtom)
     const view = await read($, viewAtom)
-    if (!board) return <Text dimColor>No swarm yet. Start one with /swarm:swarm.</Text>
+    if (!board) return <Text dimColor>No team yet. Start one with /agentflood:flood.</Text>
 
     giveColors(board.members.map(m => m.name))
     const set = (change: Partial<View>) => () => update($, viewAtom, v => ({ ...v, ...change }))
@@ -426,7 +426,7 @@ export const register: Register = on => {
             </Box>
           </Box>
           {'Svg' in ui ? (
-            <ui.Svg source={view.graph === 'hive' ? hive(board, at) : mentions(board, at)} alt="Swarm graph" width={width} height={height} isInteractive />
+            <ui.Svg source={view.graph === 'hive' ? hive(board, at) : mentions(board, at)} alt="Team graph" width={width} height={height} isInteractive />
           ) : (
             <Box flexDirection="column">
               {board.members.map(m => (

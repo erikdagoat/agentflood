@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/banner.png" alt="Swarm: one prompt becomes a team of Claude Code agents that build, talk and check each other's work" width="100%">
+  <img src="assets/banner.png" alt="AgentFlood: one prompt becomes a team of Claude Code agents that build, talk and check each other's work" width="100%">
 </p>
 
 <p align="center">
-  <b>A Claude Code plugin that turns one prompt into a team.</b><br>
-  Named agents split the work, talk on a shared board, and have it checked before you hear "done".<br>
+  <b>Flood the job, not your chat. An agent swarm for Claude Code.</b><br>
+  One prompt sends in a team of named agents. They split the work, talk on a shared board, and have it checked before you hear "done".<br>
   You watch it all happen beside your chat.
 </p>
 
@@ -19,12 +19,12 @@
 ---
 
 <p align="center">
-  <img src="assets/demo.gif" alt="A swarm of 12 agents building a recipe app, from first message to finished" width="520">
+  <img src="assets/demo.gif" alt="A team of 12 agents building a recipe app, from first message to finished" width="520">
 </p>
 
 <p align="center"><sub>A sample run, start to finish. Each hexagon is a part of the job, and its border fills in as the work gets done.</sub></p>
 
-## Why a swarm
+## Why flood it
 
 - **It works in parallel.** Pieces that don't depend on each other are built at the same time.
 - **The agents talk to each other.** They agree on how their parts fit, ask questions and hand work over, without you in the middle.
@@ -37,11 +37,11 @@
 You need [Claude Code](https://claude.com/claude-code) and [Node.js](https://nodejs.org). In Claude Code, run these one at a time:
 
 ```
-/plugin marketplace add erikdagoat/claude-code-swarm
+/plugin marketplace add erikdagoat/agentflood
 ```
 
 ```
-/plugin install swarm@swarm-marketplace
+/plugin install agentflood@agentflood
 ```
 
 Then restart Claude Code, or run `/reload-plugins`.
@@ -51,16 +51,16 @@ Then restart Claude Code, or run `/reload-plugins`.
 Describe the job in one message:
 
 ```
-/swarm:swarm Build an offline recipe box with recipes, a week planner, a merged shopping list and search
+/agentflood:flood Build an offline recipe box with recipes, a week planner, a merged shopping list and search
 ```
 
-The Swarm panel opens by itself. You can keep chatting while the team works, and the coordinator passes anything new to the right agent.
+The AgentFlood panel opens by itself. You can keep chatting while the team works, and the coordinator passes anything new to the right agent.
 
 | Command | What it does |
 |---|---|
-| `/swarm:swarm <job>` | Starts a team on a job |
-| `/swarm-panel` | Reopens the live panel |
-| `/swarm:board` | Shows the messages from the latest run |
+| `/agentflood:flood <job>` | Starts a team on a job |
+| `/flood-panel` | Reopens the live panel |
+| `/agentflood:board` | Shows the messages from the latest run |
 
 To pick a model for a role, just say so: *"use Opus for the verifier"*. Otherwise the coordinator runs on your model and chooses one for each agent, by how hard its part is.
 
@@ -106,7 +106,7 @@ flowchart LR
 <summary><b>What happens when something goes wrong</b></summary>
 <br>
 
-| Problem | What the swarm does |
+| Problem | What AgentFlood does |
 |---|---|
 | An agent stops partway | The coordinator resumes it, or starts a new one that picks up its files |
 | An agent hangs | It is noticed after about 5 minutes of silence while others wait |
@@ -125,14 +125,14 @@ The agents are told never to change your permission settings or work around a bl
 | Speed matters more than usage | You are close to your usage limit |
 | You want an independent check | Every step depends on the one before |
 
-**A swarm costs more.** Every agent uses its own tokens. In one side-by-side test on a mid-size web app, the swarm took 10 minutes against 15 for plain Claude Code, and used about four times the tokens.
+**A flood costs more.** Every agent uses its own tokens. In one side-by-side test on a mid-size web app, AgentFlood took 10 minutes against 15 for plain Claude Code, and used about four times the tokens.
 
 ## Questions
 
 <details>
 <summary><b>Does it send my code anywhere?</b></summary>
 <br>
-The plugin adds no accounts, tracking or outside services. The agents are ordinary Claude Code agents, so your code goes where it already goes when you use Claude Code. The board is a folder named <code>.swarm</code> inside your project, and its web view is served only on your own computer.
+The plugin adds no accounts, tracking or outside services. The agents are ordinary Claude Code agents, so your code goes where it already goes when you use Claude Code. The board is a folder named <code>.agentflood</code> inside your project, and its web view is served only on your own computer.
 </details>
 
 <details>
@@ -162,7 +162,7 @@ It was built and tested on Windows 11. It has not been tested on macOS or Linux 
 ## For developers
 
 ```
-claude --plugin-dir /path/to/claude-code-swarm    # try a local copy
+claude --plugin-dir /path/to/agentflood    # try a local copy
 claude plugin test .                              # panel tests
 node --test tests/board.check.js                  # board tests
 ```
@@ -181,4 +181,4 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 Inspired by the `/swarm` command in Google Antigravity. The critters are original art. This is an independent project, not affiliated with or endorsed by Anthropic or Google.
 
-Released under the [MIT License](LICENSE). If you build on this, a link back to [this page](https://github.com/erikdagoat/claude-code-swarm) is appreciated.
+Released under the [MIT License](LICENSE). If you build on this, a link back to [this page](https://github.com/erikdagoat/agentflood) is appreciated.
