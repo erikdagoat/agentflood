@@ -6,6 +6,7 @@
 - `/flood` with nothing after it picks up the job already under way in the chat.
 - Typing `/flood` and a space turns it into a blue 🌊 Flood in the message box.
 - A message typed with `--from` is signed with the right name.
+- The coordinator is woken within seconds when the whole team is waiting for it.
 
 ## 0.5.0
 

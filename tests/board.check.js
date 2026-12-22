@@ -101,3 +101,12 @@ test('a post never gets an option as its author', async t => {
   assert.equal(json('posts', last.slice(0, -5)).from, 'maker');
   assert.notEqual((await run(['post', dir, '--name', 'maker', 'hello'])).code, 0);
 });
+
+test('the coordinator is woken when everyone waits and it was called', async t => {
+  const { dir } = await board(t);
+  const maker = run(['wait', dir, 'maker', '--timeout', '40']);
+  const verifier = run(['post', dir, 'verifier', '@coordinator FAIL: the file you own', '--wait']);
+  assert.match((await run(['monitor', dir])).out, /you were called[\s\S]*the file you own/);
+  await run(['close', dir]);
+  await Promise.all([maker, verifier]);
+});

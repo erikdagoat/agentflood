@@ -20,6 +20,7 @@ If work on this job has already begun, in this conversation or in the folder, st
 - Find out what is done, half done and not started: from the conversation, the files, and `git status` and `git diff` if it is a git repository. Do not redo or undo finished work, and keep the decisions the user already made.
 - If something you started yourself is still running, let it finish or stop it first, so nobody edits the same file as an agent.
 - Put only what is left in `tasks`. Give half-done files to one owner, and say in the brief what is already in them and what is missing.
+- Give the finished files an owner as well, one of the workers, so that somebody can fix what the verifier finds in them. Its brief says they are done and to be changed only for a reported fault.
 - Agents have not seen this conversation. Put every decision, limit and preference that matters to a piece in its brief.
 - The verifier checks the whole job against what the user first asked for, the earlier work included.
 
@@ -80,7 +81,7 @@ For a pool of similar workers, number them (`fix-1` to `fix-4`); `@fix` mentions
 
 ## 3. Work
 
-Start the monitor in the background (Bash with run_in_background). It exits when an agent is blocked, a finished agent is needed again, or the team stalls, which is what wakes you; posts alone do not:
+Start the monitor in the background (Bash with run_in_background). It exits when an agent is blocked, a finished agent is needed again, everyone waits for you, or the team stalls, which is what wakes you; posts alone do not:
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/board.js" monitor "<board>"
 

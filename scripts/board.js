@@ -178,6 +178,12 @@ if (cmd === 'init') {
       return m.state === 'active' && !m.arrived && Date.now() - seen.get(m.name) > arrive;
     });
     const asleep = others.length && others.every(m => m.state === 'waiting');
+    // Everybody waits and the coordinator was called by name: it is the one they wait for.
+    const calls = asleep && idle > 10000 ? all.filter(p => p.n > read && !['coordinator', 'monitor'].includes(p.from) && /@coordinator\b/.test(p.text)) : [];
+    if (calls.length) {
+      console.log('Everyone is waiting and you were called. Do what is asked of you, or give it to an agent, and post the result. Then read the board and start the monitor again.');
+      return calls.forEach(print);
+    }
     // One agent silent while the rest wait for it: it may be hung on a command.
     const holding = idle > held && !asleep && others.some(m => m.state === 'waiting') ? others.filter(m => m.state === 'active') : [];
     if (missing.length || holding.length || (asleep && idle > quiet) || idle > stuck) {
