@@ -40,6 +40,9 @@ function shut() {
 }
 
 function open(title, task) {
+  // A board gets a folder of its own: its files must never land on top of a project's.
+  const there = ['.git', '.gitignore', 'meta.json', 'package.json'].find(f => fs.existsSync(path.join(dir, f)));
+  if (there) { console.error(`${dir} already has a ${there}. Give the board a new folder, such as .agentflood/<id>.`); process.exit(1); }
   fs.mkdirSync(L.postsDir(dir), { recursive: true });
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title }));
   // Keeps boards out of the project's git history.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Safer with projects from other people: nothing in a board file is trusted, and the browser view runs only its own script.
+- A board refuses a folder that already holds a project.
+- The page checker opens only files and localhost pages.
+- Tests run on Windows, macOS and Linux.
+
 ## 0.6.0
 
 - `/flood` starts a team. `/agentflood:flood` still works.

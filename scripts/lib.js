@@ -7,6 +7,13 @@ const postFile = (dir, n) => path.join(postsDir(dir), String(n).padStart(4, '0')
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const cleanName = s => String(s || '').replace(/^@/, '').replace(/[^\w-]/g, '');
 
+// A board can come with a project somebody else made, so nothing in its files is taken as it stands.
+const str = v => (typeof v === 'string' ? v : v === undefined || v === null ? undefined : String(v));
+const when = v => (Number.isNaN(Date.parse(str(v))) ? undefined : new Date(str(v)).toISOString());
+const safePost = (p, n) => ({ n, from: cleanName(p.from) || 'unknown', time: when(p.time) || new Date(0).toISOString(), text: str(p.text) || '', channel: cleanName(p.channel) || undefined });
+const safeMember = m => m && cleanName(m.name) ? { ...m, name: cleanName(m.name), state: ['active', 'killed'].includes(m.state) ? m.state : 'waiting', doing: str(m.doing), model: str(m.model), channel: cleanName(m.channel) || undefined } : null;
+const safeTask = t => t && cleanName(t.id) ? { id: cleanName(t.id), owner: cleanName(t.owner), group: str(t.group) || 'Other', title: str(t.title) || '', done: when(t.done) } : null;
+
 function numbers(dir) {
   try {
     return fs.readdirSync(postsDir(dir)).filter(f => /^\d+\.json$/.test(f))
@@ -20,7 +27,7 @@ function posts(dir, since = 0) {
     if (n <= since) continue;
     const p = readJson(postFile(dir, n));
     if (!p) break; // still being written; read it next time
-    out.push(p);
+    out.push(safePost(p, n));
   }
   return out;
 }
@@ -78,7 +85,7 @@ function setMember(dir, name, fields) {
   change(f, { ...fields, name: cleanName(name) });
 }
 
-const member = (dir, name) => readJson(path.join(dir, 'members', cleanName(name) + '.json'));
+const member = (dir, name) => safeMember(readJson(path.join(dir, 'members', cleanName(name) + '.json')));
 
 // Tasks are what the Tanks graph counts: one file each, grouped by "group".
 function setTask(dir, id, fields) {
@@ -92,7 +99,7 @@ function tasks(dir) {
   const folder = path.join(dir, 'tasks');
   let files = [];
   try { files = fs.readdirSync(folder); } catch {}
-  return files.filter(f => f.endsWith('.json')).map(f => readJson(path.join(folder, f))).filter(Boolean)
+  return files.filter(f => f.endsWith('.json')).map(f => safeTask(readJson(path.join(folder, f)))).filter(Boolean)
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
 
@@ -102,11 +109,11 @@ function members(dir) {
   const folder = path.join(dir, 'members');
   let files = [];
   try { files = fs.readdirSync(folder); } catch {}
-  return files.filter(f => f.endsWith('.json')).map(f => readJson(path.join(folder, f))).filter(Boolean)
+  return files.filter(f => f.endsWith('.json')).map(f => safeMember(readJson(path.join(folder, f)))).filter(Boolean)
     .sort((a, b) => (b.name === 'coordinator') - (a.name === 'coordinator') || a.name.localeCompare(b.name));
 }
 
-const title = dir => (readJson(path.join(dir, 'meta.json')) || {}).title || path.basename(dir);
+const title = dir => str((readJson(path.join(dir, 'meta.json')) || {}).title) || path.basename(dir);
 
 // A member sees the main board, its own channel, and anything that calls it.
 function visible(p, m) {

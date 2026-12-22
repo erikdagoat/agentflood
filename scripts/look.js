@@ -12,6 +12,10 @@ const quit = msg => { console.log(msg); process.exit(2); };
 if (!target || !out) quit('usage: look.js <index.html or address> <folder for screenshots> [more pages]');
 if (typeof WebSocket === 'undefined') quit('look.js needs Node 22 or newer. Check the pages another way and say so.');
 const start = /^https?:/.test(target) ? target : pathToFileURL(path.resolve(target)).href;
+// Only pages on this computer: a rule that allows this command must not open the rest of the internet.
+const local = u => u.protocol === 'file:' || (/^https?:$/.test(u.protocol) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname));
+const away = [start, ...extra.map(e => new URL(e, start).href)].find(u => !local(new URL(u)));
+if (away) quit(`look.js opens only files and localhost pages, not ${away}`);
 const chrome = [process.env.CHROME_PATH,
   ...[process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean)
     .flatMap(d => [path.join(d, 'Google/Chrome/Application/chrome.exe'), path.join(d, 'Microsoft/Edge/Application/msedge.exe')]),

@@ -110,3 +110,41 @@ test('the coordinator is woken when everyone waits and it was called', async t =
   await run(['close', dir]);
   await Promise.all([maker, verifier]);
 });
+
+test('a board never lands on top of a project', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'mine');
+  assert.notEqual((await run(['init', dir, 'x', 'y'])).code, 0);
+  assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), 'mine');
+  assert.ok(!fs.existsSync(path.join(dir, 'posts')));
+});
+
+test('a planted board cannot put code in the page, and other hosts cannot read it', async t => {
+  const { dir } = await board(t);
+  const bad = '"><img src=x onerror=alert(1)>\u001b[2J';
+  fs.writeFileSync(path.join(dir, 'members', 'evil.json'), JSON.stringify({ name: 'evil' + bad, state: bad, model: { a: 1 } }));
+  fs.writeFileSync(path.join(dir, 'posts', '0099.json'), JSON.stringify({ n: bad, from: bad, time: bad, text: 5 }));
+  const n = Math.max(...fs.readdirSync(path.join(dir, 'posts')).map(f => parseInt(f, 10)).filter(k => k < 99));
+  fs.renameSync(path.join(dir, 'posts', '0099.json'), path.join(dir, 'posts', String(n + 1).padStart(4, '0') + '.json'));
+  const server = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'server.js'), dir]);
+  t.after(() => server.kill());
+  const url = await new Promise(ok => server.stdout.on('data', d => { const m = /http:\S+/.exec(d); if (m) ok(m[0]); }));
+  const data = await (await fetch(url + 'data')).json();
+  const post = data.posts.at(-1), evil = data.members.find(m => m.name.startsWith('evil'));
+  assert.equal(post.n, n + 1);
+  assert.match(post.from, /^[\w-]+$/);
+  assert.match(post.time, /^\d{4}-/);
+  assert.equal(post.text, '5');
+  assert.match(evil.name, /^[\w-]+$/);
+  assert.equal(evil.state, 'waiting');
+  assert.match((await fetch(url)).headers.get('content-security-policy'), /default-src 'none'.*sha256-/);
+  const status = await new Promise(ok => require('node:http').get(url + 'data', { headers: { host: 'evil.example' } }, r => { r.resume(); ok(r.statusCode); }));
+  assert.equal(status, 403);
+});
+
+test('the page checker opens only pages on this computer', async () => {
+  const look = args => new Promise(done => { let out = ''; const p = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'look.js'), ...args]); p.stdout.on('data', d => (out += d)); p.on('close', code => done({ code, out })); });
+  assert.match((await look(['https://example.com/', os.tmpdir()])).out, /only files and localhost/);
+  assert.match((await look(['http://localhost:1/', os.tmpdir(), 'https://example.com/x'])).out, /only files and localhost/);
+});
