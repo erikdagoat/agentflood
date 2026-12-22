@@ -20,6 +20,7 @@ const usage = () => {
   process.exit(1);
 };
 if (!cmd || !dir) usage();
+L.checkBoard(dir);
 
 const print = p => console.log(`#${p.n} ${p.time.slice(11, 19)} ${p.from}: ${p.text}`);
 function flags(args) {
@@ -40,13 +41,14 @@ function shut() {
 }
 
 function open(title, task) {
-  // A board gets a folder of its own: its files must never land on top of a project's.
-  const there = ['.git', '.gitignore', 'meta.json', 'package.json'].find(f => fs.existsSync(path.join(dir, f)));
-  if (there) { console.error(`${dir} already has a ${there}. Give the board a new folder, such as .agentflood/<id>.`); process.exit(1); }
+  // A new board starts empty, apart from its plan.
+  let there = [];
+  try { there = fs.readdirSync(dir).filter(f => f !== 'plan.json'); } catch {}
+  if (there.length) { console.error(`${dir} is not empty (${there[0]}). Give the board a new id.`); process.exit(1); }
   fs.mkdirSync(L.postsDir(dir), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title }));
+  L.writeNew(path.join(dir, 'meta.json'), JSON.stringify({ title }));
   // Keeps boards out of the project's git history.
-  fs.writeFileSync(path.join(dir, '.gitignore'), '*\n');
+  L.writeNew(path.join(dir, '.gitignore'), '*\n');
   L.setMember(dir, 'coordinator', { state: 'active' });
   L.post(dir, 'coordinator', '@all TASK: ' + (task || title));
 }
@@ -121,10 +123,14 @@ if (cmd === 'init') {
   // One step to open a board: setup <dir> <plan.json>
   // { "title", "task", "members": [{ "name", "doing", "model", "brief" }] }
   if (L.numbers(dir).length) { console.error('A board already exists at ' + dir); process.exit(1); }
-  const plan = JSON.parse(rest[0] === '-' || !rest[0] ? fs.readFileSync(0, 'utf8') : fs.readFileSync(rest[0], 'utf8'));
+  // Only the board's own plan, and no word of what is in it if it cannot be read: this command must not show other files.
+  const typed = rest[0] === '-' || !rest[0];
+  if (!typed && path.relative(path.resolve(dir), path.resolve(rest[0])) !== 'plan.json') { console.error('The plan must be plan.json in the board folder.'); process.exit(1); }
+  let plan;
+  try { plan = JSON.parse(fs.readFileSync(typed ? 0 : rest[0], 'utf8')); } catch { console.error('The plan is missing or is not valid JSON.'); process.exit(1); }
   open(plan.title, plan.task);
   // What the overview shows on its goal card and under each thread.
-  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title: plan.title, goal: plan.goal, task: plan.task, groups: plan.groups }));
+  L.writeNew(path.join(dir, 'meta.json'), JSON.stringify({ title: plan.title, goal: plan.goal, task: plan.task, groups: plan.groups }));
   (plan.tasks || []).forEach((t, i) => L.setTask(dir, t.id || 't' + (i + 1), { group: t.group, title: t.title, owner: L.cleanName(t.owner) }));
   for (const m of plan.members) {
     L.setMember(dir, m.name, { state: 'active', doing: m.doing, model: m.model, channel: m.channel });

@@ -15,6 +15,8 @@ if (!dir) {
 }
 if (!dir || !process.stdin.isTTY) { console.error('Run in a terminal, in a project where a team has run.'); process.exit(1); }
 
+L.checkBoard(dir);
+
 let sel = 0, follow = true, show = true, zoom = false, filter = null, scroll = 0;
 const c = (n, s) => `\x1b[${n}m${s}\x1b[0m`;
 // Board text comes from agents: strip control characters so it cannot drive the terminal.

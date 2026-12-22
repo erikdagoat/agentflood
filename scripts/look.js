@@ -5,17 +5,18 @@
 // so several agents can run it at once. Exit code: 0 clean, 1 problems found, 2 could not run.
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawn } = require('child_process');
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
 
 const [target, out, ...extra] = process.argv.slice(2);
 const quit = msg => { console.log(msg); process.exit(2); };
 if (!target || !out) quit('usage: look.js <index.html or address> <folder for screenshots> [more pages]');
 if (typeof WebSocket === 'undefined') quit('look.js needs Node 22 or newer. Check the pages another way and say so.');
 const start = /^https?:/.test(target) ? target : pathToFileURL(path.resolve(target)).href;
-// Only pages on this computer: a rule that allows this command must not open the rest of the internet.
-const local = u => u.protocol === 'file:' || (/^https?:$/.test(u.protocol) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname));
+// Only web pages on this computer: a rule that allows this command must not open the internet or show other files.
+const isPage = u => { try { return /\.html?$/i.test(fs.realpathSync(fileURLToPath(u.origin === 'null' ? u.href.split(/[?#]/)[0] : u))); } catch { return false; } };
+const local = u => u.href === 'about:blank' || (u.protocol === 'file:' && isPage(u)) || (/^https?:$/.test(u.protocol) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname));
 const away = [start, ...extra.map(e => new URL(e, start).href)].find(u => !local(new URL(u)));
-if (away) quit(`look.js opens only files and localhost pages, not ${away}`);
+if (away) quit(`look.js opens only .html files and localhost pages, not ${away}`);
 const chrome = [process.env.CHROME_PATH,
   ...[process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean)
     .flatMap(d => [path.join(d, 'Google/Chrome/Application/chrome.exe'), path.join(d, 'Microsoft/Edge/Application/msedge.exe')]),
@@ -107,16 +108,25 @@ function inspect() {
         if (d.method === 'Runtime.exceptionThrown') problems.push(`script error: ${(p.exceptionDetails.exception?.description || p.exceptionDetails.text).split('\n').slice(0, 2).join(' ')}`);
         if (d.method === 'Runtime.consoleAPICalled' && p.type === 'error') problems.push(`console error: ${p.args.map(a => a.value ?? a.description).join(' ').slice(0, 160)}`);
         if (d.method === 'Network.requestWillBeSent' && /^(https?|wss?):/.test(p.request.url) && new URL(p.request.url).host !== own.host) problems.push(`calls the internet: ${p.request.url.slice(0, 120)}`);
+        // The page may load what it likes, but not take the tab somewhere else.
+        if (d.method === 'Fetch.requestPaused') {
+          const ok = p.frameId !== tab.id || local(new URL(p.request.url));
+          if (!ok) problems.push(`tries to leave for ${p.request.url.slice(0, 120)} (stopped)`);
+          send(ok ? 'Fetch.continueRequest' : 'Fetch.failRequest', { requestId: p.requestId, ...(ok ? {} : { errorReason: 'BlockedByClient' }) }).catch(() => {});
+        }
         if (d.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
       };
       const run = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
       const file = path.join(out, `${String(n + 1).padStart(2, '0')}-${size}.jpg`);
       try {
         for (const domain of ['Page', 'Runtime', 'Network']) await send(`${domain}.enable`);
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
         await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
         await send('Page.navigate', { url });
         for (let i = 0; i < 50 && (await run('location.href+document.readyState').catch(() => '')) !== `${await run('location.href')}complete`; i++) await sleep(100);
         await sleep(600);
+        const at = await run('location.href');
+        if (!/^chrome-error:/.test(at) && !local(new URL(at))) throw new Error('it left for a page that may not be opened');
         const page = await run(`(${inspect})()`) || { found: ['the page could not be read'], notes: [] };
         problems.push(...page.found);
         notes = page.notes;

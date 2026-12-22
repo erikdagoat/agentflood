@@ -4,11 +4,29 @@ const path = require('path');
 
 const postsDir = dir => path.join(dir, 'posts');
 const postFile = (dir, n) => path.join(postsDir(dir), String(n).padStart(4, '0') + '.json');
-const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const isLink = f => { try { return fs.lstatSync(f).isSymbolicLink(); } catch { return false; } };
+const readJson = f => { try { return isLink(f) ? null : JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+
+// Ends the program unless dir is .agentflood/<id>, with no links in it that lead somewhere else.
+// So a rule that allows these commands reaches boards and nothing more.
+function checkBoard(dir) {
+  const full = path.resolve(dir), parent = path.dirname(full);
+  const stop = why => { console.error(`Not a board folder: ${full} (${why})`); process.exit(1); };
+  if (path.basename(parent) !== '.agentflood' || !/^[\w-]+$/.test(path.basename(full))) stop('it must be .agentflood/<id>, with only letters, digits, _ and - in the id');
+  const link = [parent, full, ...['posts', 'members', 'tasks', 'meta.json', 'plan.json', '.gitignore'].map(f => path.join(full, f))].find(isLink);
+  if (link) stop(`${path.basename(link)} is a link`);
+}
+
+// Never writes through something already there, such as a link to another file.
+function writeNew(f, text) {
+  fs.rmSync(f, { force: true });
+  fs.writeFileSync(f, text, { flag: 'wx' });
+}
 const cleanName = s => String(s || '').replace(/^@/, '').replace(/[^\w-]/g, '');
 
 // A board can come with a project somebody else made, so nothing in its files is taken as it stands.
-const str = v => (typeof v === 'string' ? v : v === undefined || v === null ? undefined : String(v));
+// Control characters go too, so that text cannot drive the terminal it is printed in.
+const str = v => (v === undefined || v === null ? undefined : String(v).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ' '));
 const when = v => (Number.isNaN(Date.parse(str(v))) ? undefined : new Date(str(v)).toISOString());
 const safePost = (p, n) => ({ n, from: cleanName(p.from) || 'unknown', time: when(p.time) || new Date(0).toISOString(), text: str(p.text) || '', channel: cleanName(p.channel) || undefined });
 const safeMember = m => m && cleanName(m.name) ? { ...m, name: cleanName(m.name), state: ['active', 'killed'].includes(m.state) ? m.state : 'waiting', doing: str(m.doing), model: str(m.model), channel: cleanName(m.channel) || undefined } : null;
@@ -16,7 +34,7 @@ const safeTask = t => t && cleanName(t.id) ? { id: cleanName(t.id), owner: clean
 
 function numbers(dir) {
   try {
-    return fs.readdirSync(postsDir(dir)).filter(f => /^\d+\.json$/.test(f))
+    return fs.readdirSync(postsDir(dir)).filter(f => /^\d{1,6}\.json$/.test(f))
       .map(f => parseInt(f, 10)).sort((a, b) => a - b);
   } catch { return []; }
 }
@@ -70,7 +88,7 @@ function change(f, fields) {
     }
   }
   try {
-    fs.writeFileSync(next, JSON.stringify({ ...readJson(f), ...fields }));
+    writeNew(next, JSON.stringify({ ...readJson(f), ...fields }));
     insist(() => fs.renameSync(next, f));
   } finally {
     insist(() => fs.rmSync(lock, { force: true }));
@@ -128,4 +146,4 @@ function mentions(text, name) {
   return new RegExp('@(' + names.join('|') + ')(?![\\w-])').test(text);
 }
 
-module.exports = { visible, setTask, tasks, taskExists, member, fs, path, postsDir, posts, post, numbers, setMember, members, title, mentions, cleanName };
+module.exports = { checkBoard, writeNew, visible, setTask, tasks, taskExists, member, fs, path, postsDir, posts, post, numbers, setMember, members, title, mentions, cleanName };

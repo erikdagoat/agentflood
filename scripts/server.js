@@ -8,6 +8,7 @@ const { fs, path } = L;
 
 const dir = process.argv[2];
 if (!dir) { console.error('usage: server.js <board dir> [port]'); process.exit(1); }
+L.checkBoard(dir);
 const page = path.join(__dirname, '..', 'web', 'board.html');
 let lastSeen = Date.now();
 

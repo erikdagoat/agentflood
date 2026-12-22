@@ -16,13 +16,13 @@ const run = (args, input) => new Promise(done => {
 const later = ms => new Promise(r => setTimeout(r, ms));
 
 async function board(t, names = ['maker', 'verifier']) {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-')), 'run');
-  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-')), dir = path.join(home, '.agentflood', 'run');
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const plan = {
     title: 'check', tasks: names.map(n => ({ id: 't-' + n, group: 'g', title: n, owner: n })),
     members: names.map(n => ({ name: n, doing: 'work', model: 'opus', brief: 'b' })),
   };
-  fs.mkdirSync(dir);
+  fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify(plan));
   assert.equal((await run(['setup', dir, path.join(dir, 'plan.json')])).code, 0);
   const json = (kind, name) => JSON.parse(fs.readFileSync(path.join(dir, kind, name + '.json'), 'utf8'));
@@ -111,13 +111,46 @@ test('the coordinator is woken when everyone waits and it was called', async t =
   await Promise.all([maker, verifier]);
 });
 
-test('a board never lands on top of a project', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, '.gitignore'), 'mine');
-  assert.notEqual((await run(['init', dir, 'x', 'y'])).code, 0);
-  assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), 'mine');
-  assert.ok(!fs.existsSync(path.join(dir, 'posts')));
+test('the board command reaches boards and nothing else', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const src = path.join(home, 'src'), dir = path.join(home, '.agentflood', 'a'), secret = path.join(home, '.env');
+  fs.mkdirSync(path.join(src, 'tasks'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'tasks', 'deploy.json'), '{}');
+  fs.writeFileSync(secret, 'KEY=hunter2');
+  assert.notEqual((await run(['init', src, 'x', 'y'])).code, 0);
+  assert.notEqual((await run(['task', src, 'done', 'deploy'])).code, 0);
+  assert.equal(fs.readFileSync(path.join(src, 'tasks', 'deploy.json'), 'utf8'), '{}');
+  assert.deepEqual(fs.readdirSync(src), ['tasks']);
+  const peek = await run(['setup', dir, secret]);
+  assert.notEqual(peek.code, 0);
+  assert.doesNotMatch(peek.out, /hunter2/);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plan.json'), 'KEY=hunter2');
+  assert.doesNotMatch((await run(['setup', dir, path.join(dir, 'plan.json')])).out, /hunter2/);
+});
+
+test('a planted board cannot reach files outside it through links', async t => {
+  const { dir } = await board(t);
+  const mine = path.join(dir, '..', '..', 'mine.txt');
+  fs.writeFileSync(mine, 'mine');
+  // A hard link needs no special rights on Windows and overwrites just the same.
+  fs.linkSync(mine, path.join(dir, 'members', 'maker.json.tmp'));
+  assert.equal((await run(['read', dir, '--for', 'maker'])).code, 0);
+  assert.equal((await run(['member', dir, 'maker', 'waiting'])).code, 0);
+  assert.equal(fs.readFileSync(mine, 'utf8'), 'mine');
+  const away = path.join(dir, '..', '..', 'away');
+  fs.renameSync(path.join(dir, 'members'), away);
+  fs.symlinkSync(away, path.join(dir, 'members'), 'junction');
+  assert.match((await run(['read', dir])).out, /members is a link/);
+});
+
+test('a planted post cannot hang the board or drive the terminal', async t => {
+  const { dir } = await board(t);
+  fs.writeFileSync(path.join(dir, 'posts', '9007199254740992.json'), '{"text":"x"}');
+  assert.equal((await run(['post', dir, 'maker', '@verifier \u001b[2Jhello'])).code, 0);
+  assert.match((await run(['read', dir])).out, / \[2Jhello/);
+  assert.ok(!(await run(['read', dir])).out.includes('\u001b'));
 });
 
 test('a planted board cannot put code in the page, and other hosts cannot read it', async t => {
@@ -143,8 +176,23 @@ test('a planted board cannot put code in the page, and other hosts cannot read i
   assert.equal(status, 403);
 });
 
+const look = args => new Promise(done => { let out = ''; const p = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'look.js'), ...args]); p.stdout.on('data', d => (out += d)); p.on('close', code => done({ code, out })); });
+
 test('the page checker opens only pages on this computer', async () => {
-  const look = args => new Promise(done => { let out = ''; const p = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'look.js'), ...args]); p.stdout.on('data', d => (out += d)); p.on('close', code => done({ code, out })); });
-  assert.match((await look(['https://example.com/', os.tmpdir()])).out, /only files and localhost/);
-  assert.match((await look(['http://localhost:1/', os.tmpdir(), 'https://example.com/x'])).out, /only files and localhost/);
+  assert.match((await look(['https://example.com/', os.tmpdir()])).out, /only .html files/);
+  assert.match((await look(['http://localhost:1/', os.tmpdir(), 'https://example.com/x'])).out, /only .html files/);
+  const secret = path.join(os.tmpdir(), 'agentflood-secret.txt');
+  fs.writeFileSync(secret, 'KEY=hunter2');
+  assert.match((await look([secret, os.tmpdir()])).out, /only .html files/);
+  fs.rmSync(secret);
+});
+
+test('the page checker stops a page that leaves for another site', async t => {
+  const site = require('node:http').createServer((req, res) => { res.writeHead(302, { location: 'http://agentflood.invalid/away' }); res.end(); });
+  await new Promise(ok => site.listen(0, '127.0.0.1', ok));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'agentflood-'));
+  t.after(() => { site.close(); fs.rmSync(out, { recursive: true, force: true }); });
+  const r = await look([`http://127.0.0.1:${site.address().port}/`, out]);
+  if (/No Chrome|needs Node/.test(r.out)) return t.skip('no browser here');
+  assert.match(r.out, /tries to leave for http:\/\/agentflood\.invalid\/away \(stopped\)/);
 });
