@@ -93,3 +93,11 @@ test('many agents posting and changing one member at once lose nothing', async t
   assert.equal(json('members', 'maker').model, 'opus');
   assert.equal(json('members', 'maker').doing, 'work');
 });
+
+test('a post never gets an option as its author', async t => {
+  const { dir, json } = await board(t);
+  assert.equal((await run(['post', dir, '--from', 'maker', '@verifier hello'])).code, 0);
+  const last = fs.readdirSync(path.join(dir, 'posts')).filter(f => f.endsWith('.json')).sort().pop();
+  assert.equal(json('posts', last.slice(0, -5)).from, 'maker');
+  assert.notEqual((await run(['post', dir, '--name', 'maker', 'hello'])).code, 0);
+});

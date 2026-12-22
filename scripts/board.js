@@ -76,7 +76,10 @@ if (cmd === 'init') {
   open(title, task.join(' '));
   console.log('Board ready: ' + dir);
 } else if (cmd === 'post') {
+  // `--from name` and `--as name` are easy slips for the plain name.
+  if (/^--(from|as)$/.test(rest[0])) rest.shift();
   const [from, ...words] = rest;
+  if (/^-/.test(from || '')) usage();
   const then = words[words.length - 1] === '--wait' && words.pop();
   const done = words[words.length - 2] === '--done' ? words.splice(-2)[1].split(',') : [];
   const channel = words[words.length - 2] === '--channel' ? words.splice(-2)[1] : (L.member(dir, from) || {}).channel;

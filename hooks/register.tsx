@@ -12,6 +12,10 @@ const viewAtom = atom(
   { shape: 'view-3' },
 )
 
+// What `/flood ` turns into in the prompt box.
+const TAG = '🌊 Flood'
+const isTagged = (text: string) => text.startsWith(TAG) && /^(\s|$)/.test(text.slice(TAG.length))
+
 export const register: Register = on => {
   // A reload starts these over, which only costs one fresh read.
   const cache = new Map<number, Post>()
@@ -99,6 +103,7 @@ export const register: Register = on => {
       }
     }
 
+    await $.command.register({ name: 'flood', description: 'Send a team of agents at a job, or at the one under way here', argumentHint: '[job]' })
     await $.command.register({ name: 'flood-panel', description: 'Show the team panel (optionally for a board folder)' })
     let busy = false
     $.clock.every(1000, () => {
@@ -122,6 +127,39 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // The short name for the skill. It starts once this command has ended, because a command cannot run another inside itself.
+  on('command.run', { command: 'flood' }, async ($, e) => {
+    const args = e.args.trim()
+    $.clock.after(0, () => void $.command.run({ command: 'agentflood:flood', args }).catch(error => $.ui.toast(`AgentFlood did not start: ${String(error)}`)))
+    return { text: args ? '🌊 Flooding the job' : '🌊 Flooding the job under way' }
+  })
+
+  // Typing `/flood ` turns into `🌊 Flood ` in the prompt box, and every edit after it keeps the color.
+  on('prompt.edit', async ($, e, next) => {
+    const box = await next(e)
+    const typed = /^\/(?:agentflood:)?flood(?=\s)/.exec(box.text)?.[0]
+    const text = typed ? TAG + box.text.slice(typed.length) : box.text
+    if (!isTagged(text)) return box
+    return {
+      ...box,
+      text,
+      cursor: typed ? Math.max(TAG.length, box.cursor + TAG.length - typed.length) : box.cursor,
+      decorations: [...(box.decorations ?? []), { start: 0, end: TAG.length, color: '#3fb4f0', bold: true }],
+    }
+  })
+
+  // The desktop app's messages arrive as `sdk`, a phone's as `bridge`. The tag is no slash command, so the message itself carries what it stands for. Pictures sent along stay with it.
+  on('prompt.submit', ($, e, next) =>
+    !e.command && ['composer', 'sdk', 'bridge'].includes(e.origin.kind) && isTagged(e.text)
+      ? next({ ...e, context: [...(e.context ?? []), `The user started this message with "${TAG}", the short form of AgentFlood's /flood command. Load the agentflood:flood skill with the Skill tool now, with everything after "${TAG}" as its arguments (none if nothing follows), and follow it.`] })
+      : next(e),
+  )
+
+  // A wave in front of the person's own /flood line. Only the drawing changes, not the message.
+  on('ui.render', { component: 'UserMessage' }, ($, e, next) =>
+    /^\/(agentflood:)?flood(\s|$)/.test(e.props.text) ? next({ ...e, props: { ...e.props, text: `🌊 ${e.props.text}` } }) : next(e),
+  )
+
   on('command.run', { command: 'flood-panel' }, async ($, e) => {
     pinned = e.args.trim().replace(/^"|"$/g, '')
     shown = ''
@@ -136,7 +174,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = ui
     const board = await read($, boardAtom)
     const view = await read($, viewAtom)
-    if (!board) return <Text dimColor>No team yet. Start one with /agentflood:flood.</Text>
+    if (!board) return <Text dimColor>No team yet. Start one with /flood.</Text>
 
     giveColors(board.members.map(m => m.name))
     const set = (change: Partial<View>) => () => update($, viewAtom, v => ({ ...v, ...change }))

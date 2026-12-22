@@ -51,16 +51,19 @@ Then restart Claude Code, or run `/reload-plugins`.
 Describe the job in one message:
 
 ```
-/agentflood:flood Build an offline recipe box with recipes, a week planner, a merged shopping list and search
+/flood Build an offline recipe box with recipes, a week planner, a merged shopping list and search
 ```
 
 The AgentFlood panel opens by itself. You can keep chatting while the team works, and the coordinator passes anything new to the right agent.
 
 | Command | What it does |
 |---|---|
-| `/agentflood:flood <job>` | Starts a team on a job |
+| `/flood <job>` | Starts a team on a job. It turns into 🌊 Flood as you type |
+| `/flood` | Sends a team at the job already under way in this chat |
 | `/flood-panel` | Reopens the live panel |
 | `/agentflood:board` | Shows the messages from the latest run |
+
+**Already halfway through something?** Type `/flood` in the same chat. The coordinator works out what is done, keeps your decisions, and gives the team only what is left. `/agentflood:flood` does the same if another plugin uses the short name.
 
 To pick a model for a role, just say so: *"use Opus for the verifier"*. Otherwise the coordinator runs on your model and chooses one for each agent, by how hard its part is.
 

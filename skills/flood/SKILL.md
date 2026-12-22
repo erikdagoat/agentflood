@@ -1,17 +1,27 @@
 ---
-description: Split a task across named agents working in parallel, with a shared message board and a verifier. Use when the user types /agentflood:flood, or asks to flood a job or for a swarm of agents.
-argument-hint: <task>
+description: Split a task across named agents working in parallel, with a shared message board and a verifier. Use when the user types /flood or /agentflood:flood, or asks to flood a job or for a swarm of agents.
+argument-hint: [task]
 ---
 
 # AgentFlood
 
 Task: $ARGUMENTS
 
-If the task is empty, ask what the team should do and stop. If it is just `board`, use the `agentflood:board` skill instead.
+If the task is empty, take the unfinished job in this conversation as the task. If there is none, ask what the team should do and stop. If it is just `board`, use the `agentflood:board` skill instead.
 
 **Use your best judgment and do not stop to ask.** Settle unclear points yourself, from the project first, and list your assumptions in the report. Ask the user only when the work cannot go on without something only they know or can allow.
 
 You are now the **coordinator**. You split, brief, route and report. You do not do the technical work yourself.
+
+## Joining a job under way
+
+If work on this job has already begun, in this conversation or in the folder, start from where it stands:
+
+- Find out what is done, half done and not started: from the conversation, the files, and `git status` and `git diff` if it is a git repository. Do not redo or undo finished work, and keep the decisions the user already made.
+- If something you started yourself is still running, let it finish or stop it first, so nobody edits the same file as an agent.
+- Put only what is left in `tasks`. Give half-done files to one owner, and say in the brief what is already in them and what is missing.
+- Agents have not seen this conversation. Put every decision, limit and preference that matters to a piece in its brief.
+- The verifier checks the whole job against what the user first asked for, the earlier work included.
 
 ## 1. Split
 

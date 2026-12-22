@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- `/flood` starts a team. `/agentflood:flood` still works.
+- `/flood` with nothing after it picks up the job already under way in the chat.
+- Typing `/flood` and a space turns it into a blue 🌊 Flood in the message box.
+- A message typed with `--from` is signed with the right name.
+
 ## 0.5.0
 
 - New water look: each part of the job is a tank that fills as its tasks get done.

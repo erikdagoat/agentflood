@@ -56,3 +56,33 @@ test('the graph draws when the app gives no width', async ($, on) => {
   expect((await ui.find({ type: 'Svg' })) !== undefined).toBe(true)
   await ui.unmount()
 })
+
+test('a wave marks a /flood message and leaves other messages alone', async ($, on) => {
+  // Stands in for the app's own drawing of a message.
+  on('ui.render', { component: 'UserMessage' }, ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{e.props.text}</Text>
+  })
+  const drawn = async (text: string) => {
+    const ui = await $.ui.mount({ plugin: 'agentflood', component: 'UserMessage', surface: 'desktop', props: { text, origin: { kind: 'composer' }, isExpanded: true } } as never)
+    const has = (await ui.find({ type: 'Text', text: /🌊/ })) !== undefined
+    await ui.unmount()
+    return has
+  }
+  expect(await drawn('/flood build a page')).toBe(true)
+  expect(await drawn('a flood of emails')).toBe(false)
+})
+
+test('typing /flood and a space becomes the wave tag, and other commands stay', async ($, on) => {
+  // Stands in for the app's own editing.
+  on('prompt.edit', ($, e) => ({ text: e.text.slice(0, e.start) + e.inputText + e.text.slice(e.end), cursor: e.start + e.inputText.length }))
+  // The test engine can raise this event, though the types list no such call.
+  const { edit } = $.prompt as unknown as { edit: (input: unknown) => Promise<{ text: string; cursor: number }> }
+  const type = (text: string, inputText: string) =>
+    edit({ origin: { kind: 'composer' }, text, cursor: text.length, start: text.length, end: text.length, inputText })
+  const flood = await type('/flood', ' ')
+  expect(flood.text).toBe('🌊 Flood ')
+  expect(flood.cursor).toBe('🌊 Flood '.length)
+  expect((await type('/flood-panel', ' ')).text).toBe('/flood-panel ')
+  expect((await type('/floo', 'd')).text).toBe('/flood')
+})
