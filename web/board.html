@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Swarm</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}[hidden]{display:none!important}
+body{background:#0d0d0e;color:#d8d8dc;font:13px/1.5 system-ui,Segoe UI,sans-serif;height:100vh;display:flex;flex-direction:column}
+header{padding:12px 16px 0;border-bottom:1px solid #232326}
+.title{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:14px}
+.live{font-weight:400;font-size:12px;color:#888}.live::before{content:"●";color:#4ade80;margin-right:5px}
+.live.off::before{color:#f87171}
+nav{display:flex;gap:20px;margin-top:8px}
+nav button{background:none;border:0;border-bottom:2px solid transparent;color:#888;font:inherit;padding:6px 0;cursor:pointer}
+nav button.on{color:#eee;border-color:#eee}nav span{color:#666;margin-left:4px}
+.bar{display:flex;gap:8px;padding:10px 16px;align-items:center;flex-wrap:wrap}
+input[type=search],select,.btn{background:#19191c;border:1px solid #26262a;border-radius:8px;color:#ddd;font:inherit;padding:6px 10px}
+input[type=search]{flex:1;min-width:120px}.btn{cursor:pointer}.btn.on{border-color:#4ade80;color:#4ade80}
+main{flex:1;overflow:auto;padding:0 16px 24px}
+.post{display:flex;gap:10px;padding:10px 0}
+.av{width:30px;height:30px;border-radius:7px;flex:none;position:relative}
+.av svg{display:block;width:100%;height:100%}
+.av.active .body{animation:bob .7s ease-in-out infinite alternate}
+.av.waiting::after{content:"z";position:absolute;right:-3px;top:-6px;font:700 10px system-ui;color:#aaa;animation:zz 2s infinite}
+.av.killed{filter:grayscale(1);opacity:.45}
+@keyframes bob{to{transform:translateY(-1px)}}@keyframes zz{50%{transform:translate(3px,-4px);opacity:.3}}
+.col{flex:1;min-width:0}.meta{display:flex;gap:6px;color:#777;flex-wrap:wrap}
+.meta b{color:#eee}.meta .right{margin-left:auto;font-size:11px}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;color:#bbb}
+.text.long{max-height:4.5em;overflow:hidden;cursor:pointer;mask-image:linear-gradient(#000 55%,transparent)}
+.text code{background:#1d2233;color:#9db4ff;border-radius:4px;padding:0 4px;font:12px ui-monospace,Consolas,monospace}
+.new{display:flex;align-items:center;gap:8px;color:#60a5fa;font-size:11px}.new::after{content:"";flex:1;height:1px;background:#1e3a5f}
+h3{font-size:11px;color:#777;text-transform:uppercase;margin:14px 0 4px}
+.member{display:flex;gap:10px;padding:8px;border-radius:8px;cursor:pointer}.member:hover{background:#17171a}
+.dim{color:#777;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#replay{display:flex;gap:6px;align-items:center;width:100%}#replay input{flex:1}
+label{color:#999;display:flex;gap:4px;align-items:center}
+svg.graph{width:100%;height:min(62vh,520px)}
+.typing i{display:inline-block;overflow:hidden;vertical-align:bottom;width:0;animation:dots 1.2s steps(4) infinite}@keyframes dots{to{width:1.1em}}
+svg.hive{width:100%;max-height:68vh;margin-top:6px}.flow{stroke-dasharray:8 4;animation:flow .6s linear infinite}@keyframes flow{to{stroke-dashoffset:-12}}
+.legend{display:flex;gap:16px;color:#888;font-size:12px;margin:4px 0 12px}.legend span::before{content:"";display:inline-block;width:18px;height:2px;background:var(--c);vertical-align:middle;margin-right:6px}
+.card{background:#1b1b1f;border-radius:10px;padding:10px 12px;max-height:180px;overflow:auto}.team{display:flex;flex-wrap:wrap;gap:4px}
+.empty{color:#666;text-align:center;margin-top:40px}
+</style></head><body>
+<header><div class="title"><span id="title">Swarm</span><span class="live" id="live">Live</span></div>
+<nav><button data-t="overview">Overview</button><button data-t="board" class="on">Board<span id="nb"></span></button><button data-t="members">Members<span id="nm"></span></button><button data-t="graph">Graph</button></nav></header>
+<div class="bar" id="boardbar"><input type="search" id="q" placeholder="Search"><select id="who"><option value="">All members</option></select><button class="btn on" id="follow">Follow</button></div>
+<div class="bar" id="membersbar" hidden><input type="search" id="mq" placeholder="Search members"></div>
+<div class="bar" id="graphbar" hidden><div id="replay">
+<button class="btn" id="first">⏮</button><button class="btn" id="prev">‹</button><button class="btn" id="play">▶</button><button class="btn" id="next">›</button>
+<input type="range" id="slider" min="1" value="1"><button class="btn on" id="golive">Live</button></div>
+<span class="dim" id="span"></span><button class="btn on" id="mhive">Hive</button><button class="btn" id="mment">Mentions</button><label><input type="checkbox" id="hide">Hide inactive</label><label><input type="checkbox" id="expand">Expand @all</label>
+<select id="pace"><option value="even">Even pacing</option><option value="real">Real pacing</option></select><select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
+<main id="main"></main>
+<script>
+const $=id=>document.getElementById(id);
+let data={title:'',members:[],tasks:[],posts:[]},mode='hive',tab='board',follow=true,at=null,timer=null,seen=+sessionStorage.seen||0,open=new Set(),last='';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS={coordinator:'#3a2418',verifier:'#1c2352',monitor:'#2a2a2e'},PALETTE=['#3b1a45','#1d3a22','#123a40','#45202a','#3d3512','#27204d'];
+const SHELL={coordinator:'#e8825a',verifier:'#7d93ff',monitor:'#a8a8b0'},BODY=['#d277e8','#6fcf7f','#4cc3d0','#f07a8c','#e0bd45','#a08cf0'];
+const hash=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+const member=n=>data.members.find(m=>m.name===n)||{name:n,state:'waiting'};
+const color=n=>SHELL[n]||BODY[hash(n)%BODY.length];
+// An original pixel critter: round body, bent antenna, side flaps, two feet.
+// o outline, b body, l light, d shade, w flap, e eye, g eye glint
+const PIXELS=[
+'..........bb....',
+'.........b......',
+'........b.......',
+'.....oooooo.....',
+'...oollllbboo...',
+'..olllbbbbbbbo..',
+'..olbbbbbbbbdo..',
+'wwobbbbbbbbbdoww',
+'wwobbebbbbebdoww',
+'.wobbbbbbbbbdow.',
+'..obbbbbbbbbdo..',
+'..obbbbbbbbddo..',
+'...odbbbbddddo..',
+'....oodddddoo...',
+'.....dd...dd....',
+'................'];
+function critter(n,state){
+  const c=color(n),fill={b:c,l:'#fff6',d:'#0004',o:'#15121a',w:'#d9deea'};
+  let out='';
+  PIXELS.forEach((row,y)=>[...row].forEach((ch,x)=>{
+    if(ch==='.'||(ch==='w'&&state!=='active'))return;
+    const r=(f,h=1,dy=0)=>out+=`<rect x="${x}" y="${y+dy}" width="1.04" height="${h+.04}" fill="${f}"/>`;
+    if(ch==='e'){r(c);
+      if(state==='killed')r('#15121a',.45,.3);else if(state==='waiting')r('#15121a',.4,.6);else{r('#15121a',2);out+=`<rect x="${x}" y="${y}" width=".5" height=".5" fill="#fff"/>`;}
+    }else{if(ch==='l'||ch==='d')r(c);r(fill[ch]);}
+  }));
+  if(n==='coordinator')for(const [x,y,w,h] of [[5,1,1,2],[7,0,1,3],[9,1,1,2],[5,2,5,2]])out+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#f5c542"/>`;
+  return `<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><g class="body">${out}</g></svg>`;
+}
+const bg=n=>COLORS[n]||PALETTE[hash(n)%PALETTE.length];
+const avatar=(n,state)=>`<div class="av ${state||member(n).state}" style="background:${bg(n)}">${critter(n,state||member(n).state)}</div>`;
+const names=t=>[...new Set((t.match(/@[\w-]+/g)||[]).map(s=>s.slice(1)))].filter(n=>n==='all'||data.members.some(m=>m.name===n||m.name.replace(/-\d+$/,'')===n));
+const hits=(t,who)=>names(t).some(n=>n==='all'||n===who||n===who.replace(/-\d+$/,''));
+const fmt=t=>esc(t).replace(/`([^`\n]+)`/g,'<code>$1</code>');
+const clock=t=>new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+
+function board(){
+  const q=$('q').value.toLowerCase(),who=$('who').value;
+  const list=data.posts.filter(p=>(!who||p.from===who||hits(p.text,who))&&(!q||(p.from+' '+p.text).toLowerCase().includes(q)));
+  let divided=false;
+  return list.map(p=>{
+    let pre='';if(!divided&&seen&&p.n>seen){divided=true;pre='<div class="new">New</div>';}
+    const long=(p.text.length>220||p.text.split('\n').length>3)&&!open.has(p.n);
+    return `${pre}<div class="post">${avatar(p.from)}<div class="col"><div class="meta"><b>@${esc(p.from)}</b><span>${p.channel?'#'+esc(p.channel)+' ':''}${names(p.text).length?'→ '+names(p.text).map(n=>'@'+esc(n)).join(' '):''}</span><span class="right">#${p.n} · ${clock(p.time)}</span></div><div class="text ${long?'long':''}" data-n="${p.n}">${fmt(p.text)}</div></div></div>`;
+  }).join('')+data.members.filter(m=>m.state==='active'&&(!who||m.name===who)).map(m=>`<div class="post typing">${avatar(m.name)}<div class="col"><div class="meta"><b>@${esc(m.name)}</b></div><div class="dim">working<i>...</i></div></div></div>`).join('')||'<div class="empty">No posts</div>';
+}
+function members(){
+  const q=$('mq').value.toLowerCase(),all=data.members.filter(m=>m.name.includes(q));
+  const row=m=>{const p=data.posts.filter(p=>p.from===m.name).pop();
+    return `<div class="member" data-m="${esc(m.name)}">${avatar(m.name)}<div class="col"><div class="meta"><b>@${esc(m.name)}</b><span>${m.state==='active'?'Active':m.state==='killed'?'Killed':'Waiting'}</span><span>${esc(m.model||'')}</span><span class="right">${p?'#'+p.n:''}</span></div><div class="dim">${esc(m.doing||(p?p.text:''))}</div></div></div>`;};
+  const group=(label,list)=>list.length?`<h3>${label} · ${list.length}</h3>${list.map(row).join('')}`:'';
+  const gone=all.filter(m=>m.state==='killed');
+  return (all.filter(m=>m.name==='coordinator').map(row).join(''))+group('Active',all.filter(m=>m.name!=='coordinator'&&m.state==='active'))+group('Standing by',all.filter(m=>m.name!=='coordinator'&&m.state==='waiting'))+(gone.length?`<details><summary><h3 style="display:inline">Retired · ${gone.length}</h3></summary>${gone.map(row).join('')}</details>`:'');
+}
+function graph(){
+  const upto=at??data.posts.length,shown=data.posts.slice(0,upto),edges={},active=new Set(),lonely=new Set();
+  let broadcasts=0;
+  for(const p of shown){
+    active.add(p.from);
+    let to=names(p.text);
+    if(to.includes('all')){broadcasts++;to=to.filter(n=>n!=='all');
+      if($('expand').checked)to=[...to,...data.members.map(m=>m.name)];}
+    else if(!to.length)lonely.add(p.from);
+    for(const n of new Set(to.flatMap(n=>data.members.filter(m=>m.name===n||m.name.replace(/-\d+$/,'')===n).map(m=>m.name)))){
+      if(n===p.from)continue;active.add(n);const k=p.from+'>'+n;edges[k]=(edges[k]||0)+1;}
+  }
+  const list=data.members.filter(m=>!$('hide').checked||active.has(m.name)),pos={};
+  list.forEach((m,i)=>{const a=-Math.PI/2+i*2*Math.PI/Math.max(1,list.length);pos[m.name]=[350+240*Math.cos(a),230+165*Math.sin(a)];});
+  const latest=shown[shown.length-1];
+  const lines=Object.entries(edges).map(([k,n])=>{const [a,b]=k.split('>');if(!pos[a]||!pos[b])return '';
+    const [x1,y1]=pos[a],[x2,y2]=pos[b],dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy)||1,cx=(x1+x2)/2-dy/d*22,cy=(y1+y2)/2+dx/d*22;
+    const r=Math.hypot(x2-cx,y2-cy),ux=(x2-cx)/r,uy=(y2-cy)/r,cut=1/Math.hypot(ux/66,uy/24),ex=x2-ux*cut,ey=y2-uy*cut,hot=latest&&latest.from===a&&hits(latest.text,b);
+    return `<path d="M${x1} ${y1}Q${cx} ${cy} ${ex} ${ey}" fill="none" stroke="${hot?'#e8825a':'#555'}" stroke-width="${Math.min(7,.8+n)}" marker-end="url(#a)"/><text x="${cx}" y="${cy}" fill="#888" font-size="11">${n>1?n:''}</text>`;}).join('');
+  const nodes=list.map(m=>{const [x,y]=pos[m.name];return `<g transform="translate(${x-62} ${y-20})"><rect width="124" height="40" rx="20" fill="#151518" stroke="${latest&&latest.from===m.name?'#e8825a':'#333'}" ${lonely.has(m.name)?'stroke-dasharray="4 3"':''}/><rect x="6" y="5" width="30" height="30" rx="7" fill="${bg(m.name)}"/><g transform="translate(8 7) scale(1.625)">${critter(m.name,m.state).replace(/^<svg[^>]*>|<\/svg>$/g,'')}</g><text x="42" y="25" fill="#ddd" font-size="12">${esc(m.name)}</text></g>`;}).join('');
+  const mins=shown.length>1?Math.round((new Date(latest.time)-new Date(shown[0].time))/1000):0;
+  $('span').textContent=`${shown.length} posts over ${Math.floor(mins/60)}m ${mins%60}s · @all ${broadcasts}`;
+  $('slider').max=data.posts.length;$('slider').value=upto;
+  $('golive').classList.toggle('on',at===null);$('play').textContent=timer?'⏸':'▶';
+  return `<svg class="graph" viewBox="0 0 700 460"><defs><marker id="a" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#888"/></marker></defs>${lines}${nodes}</svg><div class="dim">→ @mention, width = count · dashed outline = posted with no mention</div>`;
+}
+// Replay controls shared by both graphs.
+function scrub(){
+  const upto=at??data.posts.length,shown=data.posts.slice(0,upto),last=shown[shown.length-1];
+  const secs=last?Math.round((new Date(last.time)-new Date(shown[0].time))/1000):0;
+  $('slider').max=data.posts.length;$('slider').value=upto;
+  $('golive').classList.toggle('on',at===null);$('play').textContent=timer?'⏸':'▶';
+  $('span').textContent=last?`${upto} of ${data.posts.length} · #${last.n} at ${clock(last.time)} (+${Math.floor(secs/60)}m ${secs%60}s)`:'';
+  return {upto,last};
+}
+const doneAt=(t,last)=>t.done&&(at===null||(last&&t.done<=last.time));
+const short=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
+const hex=(cx,cy,r)=>[4,5,0,1,2,3].map(i=>{const a=i*Math.PI/3;return `${cx+r*Math.cos(a)},${cy+r*Math.sin(a)}`;}).join(' ');
+function hive(){
+  const {last}=scrub(),R=108,H=R*Math.sqrt(3);
+  let groups=[...new Set(data.tasks.map(t=>t.group))];
+  const groupOf=name=>{const mine=data.tasks.filter(t=>t.owner===name);const t=mine.find(t=>!doneAt(t,last))||mine[mine.length-1];return t?t.group:'Other';};
+  const crew=data.members.filter(m=>!['coordinator','monitor'].includes(m.name));
+  if(crew.some(m=>groupOf(m.name)==='Other')&&!groups.includes('Other'))groups.push('Other');
+  // Six cells around the coordinator; anything past that shares "Other".
+  if(groups.length>6)groups=[...groups.filter(g=>g!=='Other').slice(0,5),'Other'];
+  const cellOf=g=>groups.includes(g)?g:'Other';
+  const sides=[[0,-H],[1.5*R,-H/2],[1.5*R,H/2],[0,H],[-1.5*R,H/2],[-1.5*R,-H/2]];
+  const spots=([[],[0],[0,3],[0,2,4],[1,2,4,5],[0,1,2,4,5],[0,1,2,3,4,5]][groups.length]||[]).map(i=>sides[i]);
+  const C=[360,330],pos={coordinator:[C[0],C[1]-15]};
+  let cells='',bugs='';
+  const bug=(m,x,y,size,label)=>`<g transform="translate(${x-size/2} ${y-size/2})" opacity="${m.state==='killed'?.35:1}"><g transform="scale(${size/16})" shape-rendering="crispEdges">${critter(m.name,m.state).replace(/^<svg[^>]*>|<\/svg>$/g,'')}</g></g>`+(data.tasks.some(t=>t.owner===m.name)&&data.tasks.filter(t=>t.owner===m.name).every(t=>doneAt(t,last))?`<circle cx="${x+size/2}" cy="${y-size/2}" r="3" fill="#86b96b"/>`:'')+(label?`<text x="${x}" y="${y+size/2+11}" text-anchor="middle" fill="#888" font-size="10">${esc(short(m.name,11))}</text>`:'');
+  const cell=(cx,cy,title,done,total,y)=>`<polygon points="${hex(cx,cy,R-3)}" fill="${total&&done===total?'#17201a':'#141417'}" stroke="#232327" stroke-width="1.5"/>`
+    +(done?`<polygon points="${hex(cx,cy,R-4)}" fill="none" stroke="#86b96b" stroke-width="2.5" pathLength="100" stroke-dasharray="${100*done/total} 100"/>`:'')
+    +`<text x="${cx}" y="${y}" text-anchor="middle" fill="#eee" font-size="13" font-weight="600">${esc(short(title,18))}</text>`;
+  groups.forEach((g,i)=>{
+    const cx=C[0]+spots[i][0],cy=C[1]+spots[i][1];
+    const tasks=data.tasks.filter(t=>cellOf(t.group)===g),done=tasks.filter(t=>doneAt(t,last)).length;
+    cells+=cell(cx,cy,g,done,tasks.length,cy-H/2+26)+`<text x="${cx}" y="${cy-H/2+41}" text-anchor="middle" fill="#888" font-size="11">${tasks.length?done+"/"+tasks.length:""}</text>`;
+    const here=crew.filter(m=>cellOf(groupOf(m.name))===g);
+    here.slice(0,5).forEach((m,j)=>{const row=j<3?0:1,n=row?Math.min(2,here.length-3):Math.min(3,here.length);
+      const x=cx+((j-row*3)-(n-1)/2)*56,y=cy-4+row*48;pos[m.name]=[x,y];bugs+=bug(m,x,y,30,true);});
+    if(here.length>5){bugs+=`<text x="${cx+62}" y="${cy+48}" fill="#888" font-size="11">+${here.length-5}</text>`;here.slice(5).forEach(m=>pos[m.name]=[cx+62,cy+44]);}
+  });
+  const total=data.tasks.length,ok=data.tasks.filter(t=>doneAt(t,last)).length;
+  cells+=cell(C[0],C[1],'Coordinator',ok,total,C[1]+48)+`<text x="${C[0]}" y="${C[1]+64}" text-anchor="middle" fill="#888" font-size="11">${ok} of ${total} done</text>`;
+  bugs+=bug(member('coordinator'),C[0],C[1]-15,48,false);
+  const arc=(a,b,color,dash)=>{if(!pos[a]||!pos[b]||a===b)return '';const [x1,y1]=pos[a],[x2,y2]=pos[b],d=Math.hypot(x2-x1,y2-y1)||1,
+    qx=(x1+x2)/2-(y2-y1)/d*30,qy=(y1+y2)/2+(x2-x1)/d*30;
+    return `<path d="M${x1} ${y1}Q${qx} ${qy} ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="1.5" ${dash?'stroke-dasharray="5 4" marker-end="url(#w)"':'class="flow"'}/><circle cx="${x1}" cy="${y1}" r="3" fill="${color}"/>`;};
+  const targets=p=>data.members.map(m=>m.name).filter(n=>n!==p.from&&hits(p.text,n));
+  let lines='';
+  // Waiting on: a sleeping member, pointed at whoever it last addressed. Live view only.
+  if(at===null)for(const m of data.members.filter(m=>m.state==='waiting')){
+    const p=data.posts.filter(p=>p.from===m.name).pop();
+    if(p&&!names(p.text).includes('all'))for(const n of targets(p))if(member(n).state==='active')lines+=arc(m.name,n,'#e0bd45',true);
+  }
+  if(last)for(const n of targets(last))lines+=arc(last.from,n,'#4f8ff7',false);
+  const card=last?`<div class="card"><div class="meta"><b>${esc(last.from)}</b><span>→ ${names(last.text).map(n=>'@'+esc(n)).join(' ')}</span><span class="right">${clock(last.time)}</span></div><div class="text">${fmt(last.text)}</div></div>`:'';
+  return `<svg class="hive" viewBox="0 0 720 ${data.tasks.length||groups.length?660:300}"><defs><marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0bd45"/></marker></defs>${cells}${lines}${bugs}</svg>
+  <div class="legend"><span style="--c:#6fcf7f">Tasks done</span><span style="--c:#4f8ff7">Message just sent</span><span style="--c:#e0bd45">Waiting on</span></div>${card}`;
+}
+function overview(){
+  const t=data.tasks,done=t.filter(t=>t.done),running=t.filter(t=>!t.done&&member(t.owner).state==='active');
+  const stuck={};
+  for(const m of data.members.filter(m=>m.state==='waiting')){const p=data.posts.filter(p=>p.from===m.name).pop();
+    if(p&&!names(p.text).includes('all'))for(const n of names(p.text))if(n!==m.name&&member(n).state==='active')stuck[n]=(stuck[n]||0)+1;}
+  const goal=(data.posts[0]?.text||'').replace(/^@all TASK: /,'');
+  const threads=[...new Set(t.map(t=>t.group))].map(g=>{const all=t.filter(t=>t.group===g),ok=all.filter(t=>t.done).length;
+    return `<h3>${esc(g)} · ${ok}/${all.length}</h3>`+all.map(t=>`<div class="member" data-m="${esc(t.owner)}">${avatar(t.owner)}<div class="col"><div class="meta"><b>${esc(t.title)}</b><span class="right">${t.done?'✓ done':member(t.owner).state==='active'?'running':'queued'}</span></div><div class="dim">@${esc(t.owner)}</div></div></div>`).join('');}).join('');
+  return `<p style="margin:14px 0">${esc(goal)}</p><div class="meta"><b>${done.length} of ${t.length} tasks done</b><span>${running.length} running</span><span>${Object.entries(stuck).map(([n,c])=>`${c} waiting on @${esc(n)}`).join(' · ')}</span></div>${threads}<h3>Team</h3><div class="team">${data.members.map(m=>`<div class="member" data-m="${esc(m.name)}">${avatar(m.name)}<span>${esc(m.name)}</span></div>`).join('')}</div>`;
+}
+function render(){
+  $('title').textContent=data.title;$('nb').textContent=data.posts.length;$('nm').textContent=data.members.length;
+  const sel=$('who'),opts='<option value="">All members</option>'+data.members.map(m=>`<option>${esc(m.name)}</option>`).join('');
+  if(sel.dataset.o!==opts){const v=sel.value;sel.innerHTML=sel.dataset.o=opts;sel.dataset.o=opts;sel.value=v;}
+  for(const t of ['board','members','graph'])$(t+'bar').hidden=t!==tab;
+  const html=tab==='overview'?overview():tab==='board'?board():tab==='members'?members():mode==='hive'?hive():graph();
+  // Only redraw on change, so animations and scrolling are not reset.
+  if(html!==last){const m=$('main'),y=m.scrollTop;m.innerHTML=last=html;m.scrollTop=tab==='board'&&follow?m.scrollHeight:y;}
+}
+async function poll(){
+  try{data=await(await fetch('/data',{cache:'no-store'})).json();$('live').className='live';$('live').textContent='Live';render();}
+  catch{$('live').className='live off';$('live').textContent='Offline';}
+  setTimeout(poll,1000);
+}
+function stop(){clearTimeout(timer);timer=null;}
+function step(){
+  if(at>=data.posts.length){stop();return render();}
+  const a=data.posts[at-1],b=data.posts[at];at++;
+  const gap=$('pace').value==='real'?Math.min(5000,new Date(b.time)-new Date(a.time)):900;
+  timer=setTimeout(step,gap/+$('speed').value);render();
+}
+const go=n=>{stop();at=n===null?null:Math.max(1,Math.min(n,data.posts.length));render();};
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(tab==='board'&&data.posts.length){seen=data.posts.at(-1).n;sessionStorage.seen=seen;}
+  tab=b.dataset.t;last='';for(const x of b.parentNode.children)x.classList.toggle('on',x===b);render();};
+$('follow').onclick=e=>{follow=!follow;e.target.classList.toggle('on',follow);last='';render();};
+for(const id of ['q','who','mq','hide','expand'])$(id).oninput=render;
+for(const [id,m] of [['mhive','hive'],['mment','mentions']])$(id).onclick=()=>{mode=m;last='';$('mhive').classList.toggle('on',m==='hive');$('mment').classList.toggle('on',m!=='hive');$('hide').parentNode.hidden=$('expand').parentNode.hidden=m==='hive';render();};
+$('hide').parentNode.hidden=$('expand').parentNode.hidden=true;
+$('first').onclick=()=>go(1);$('prev').onclick=()=>go((at??data.posts.length)-1);$('next').onclick=()=>go((at??data.posts.length)+1);
+$('golive').onclick=()=>go(null);$('slider').oninput=e=>go(+e.target.value);
+$('play').onclick=()=>{if(timer){stop();return render();}if(at===null||at>=data.posts.length)at=1;step();};
+$('main').onclick=e=>{const t=e.target.closest('.text.long'),m=e.target.closest('.member');
+  if(t){open.add(+t.dataset.n);render();}
+  if(m){$('who').value=m.dataset.m;document.querySelector('nav [data-t=board]').click();}};
+poll();
+</script></body></html>
