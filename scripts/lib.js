@@ -80,7 +80,7 @@ function setMember(dir, name, fields) {
 
 const member = (dir, name) => readJson(path.join(dir, 'members', cleanName(name) + '.json'));
 
-// Tasks are what the Hive graph counts: one file each, grouped by "group".
+// Tasks are what the Tanks graph counts: one file each, grouped by "group".
 function setTask(dir, id, fields) {
   const folder = path.join(dir, 'tasks');
   fs.mkdirSync(folder, { recursive: true });

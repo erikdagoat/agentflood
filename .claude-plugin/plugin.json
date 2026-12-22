@@ -1,6 +1,6 @@
 {
   "name": "agentflood",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "One prompt becomes a team of agents that build in parallel, talk on a shared board and check each other's work, live beside your chat.",
   "author": {
     "name": "erikdagoat"

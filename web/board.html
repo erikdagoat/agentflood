@@ -35,7 +35,7 @@ h3{font-size:11px;color:#777;text-transform:uppercase;margin:14px 0 4px}
 label{color:#999;display:flex;gap:4px;align-items:center}
 svg.graph{width:100%;height:min(62vh,520px)}
 .typing i{display:inline-block;overflow:hidden;vertical-align:bottom;width:0;animation:dots 1.2s steps(4) infinite}@keyframes dots{to{width:1.1em}}
-svg.hive{width:100%;max-height:68vh;margin-top:6px}.flow{stroke-dasharray:8 4;animation:flow .6s linear infinite}@keyframes flow{to{stroke-dashoffset:-12}}
+svg.hive{width:100%;max-height:68vh;margin-top:6px;border-radius:14px;background:linear-gradient(#0c2433,#050c14)}.wave{animation:wave 5s linear infinite}@keyframes wave{to{transform:translateX(-72px)}}.flow{stroke-dasharray:8 4;animation:flow .6s linear infinite}@keyframes flow{to{stroke-dashoffset:-12}}
 .legend{display:flex;gap:16px;color:#888;font-size:12px;margin:4px 0 12px}.legend span::before{content:"";display:inline-block;width:18px;height:2px;background:var(--c);vertical-align:middle;margin-right:6px}
 .card{background:#1b1b1f;border-radius:10px;padding:10px 12px;max-height:180px;overflow:auto}.team{display:flex;flex-wrap:wrap;gap:4px}
 .empty{color:#666;text-align:center;margin-top:40px}
@@ -47,7 +47,7 @@ svg.hive{width:100%;max-height:68vh;margin-top:6px}.flow{stroke-dasharray:8 4;an
 <div class="bar" id="graphbar" hidden><div id="replay">
 <button class="btn" id="first">⏮</button><button class="btn" id="prev">‹</button><button class="btn" id="play">▶</button><button class="btn" id="next">›</button>
 <input type="range" id="slider" min="1" value="1"><button class="btn on" id="golive">Live</button></div>
-<span class="dim" id="span"></span><button class="btn on" id="mhive">Hive</button><button class="btn" id="mment">Mentions</button><label><input type="checkbox" id="hide">Hide inactive</label><label><input type="checkbox" id="expand">Expand @all</label>
+<span class="dim" id="span"></span><button class="btn on" id="mhive">Tanks</button><button class="btn" id="mment">Mentions</button><label><input type="checkbox" id="hide">Hide inactive</label><label><input type="checkbox" id="expand">Expand @all</label>
 <select id="pace"><option value="even">Even pacing</option><option value="real">Real pacing</option></select><select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
 <main id="main"></main>
 <script>
@@ -59,32 +59,31 @@ const SHELL={coordinator:'#e8825a',verifier:'#7d93ff',monitor:'#a8a8b0'},BODY=['
 const hash=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
 const member=n=>data.members.find(m=>m.name===n)||{name:n,state:'waiting'};
 const color=n=>SHELL[n]||BODY[hash(n)%BODY.length];
-// An original pixel critter: round body, bent antenna, side flaps, two feet.
-// o outline, b body, l light, d shade, w flap, e eye, g eye glint
+// An original pixel critter: round body, goggles, snorkel, flippers, two feet.
+// o outline, b body, l light, d shade, w flipper, e eye, g goggles, s snorkel, r its tip
 const PIXELS=[
-'..........bb....',
-'.........b......',
-'........b.......',
-'.....oooooo.....',
-'...oollllbboo...',
-'..olllbbbbbbbo..',
-'..olbbbbbbbbdo..',
+'............rr..',
+'............ss..',
+'............ss..',
+'.....oooooo.ss..',
+'...oollllbbooss.',
+'..olllbbbbbbbos.',
+'..olbbbbbbbbdos.',
+'..obgggbgggdoss.',
+'..obgegbgegdos..',
+'w.obgggbgggdo.w.',
 'wwobbbbbbbbbdoww',
-'wwobbebbbbebdoww',
-'.wobbbbbbbbbdow.',
-'..obbbbbbbbbdo..',
 '..obbbbbbbbddo..',
 '...odbbbbddddo..',
 '....oodddddoo...',
-'.....dd...dd....',
-'................'];
+'.....dd...dd....'];
 function critter(n,state){
-  const c=color(n),fill={b:c,l:'#fff6',d:'#0004',o:'#15121a',w:'#d9deea'};
+  const c=color(n),fill={b:c,l:'#fff6',d:'#0004',o:'#15121a',w:c,g:'#d8f6ff',s:'#ffc93c',r:'#ff5d4d'};
   let out='';
   PIXELS.forEach((row,y)=>[...row].forEach((ch,x)=>{
-    if(ch==='.'||(ch==='w'&&state!=='active'))return;
+    if(ch==='.'||(ch==='w'&&state!=='active')||('sr'.includes(ch)&&n==='coordinator'))return;
     const r=(f,h=1,dy=0)=>out+=`<rect x="${x}" y="${y+dy}" width="1.04" height="${h+.04}" fill="${f}"/>`;
-    if(ch==='e'){r(c);
+    if(ch==='e'){r(fill.g);
       if(state==='killed')r('#15121a',.45,.3);else if(state==='waiting')r('#15121a',.4,.6);else{r('#15121a',2);out+=`<rect x="${x}" y="${y}" width=".5" height=".5" fill="#fff"/>`;}
     }else{if(ch==='l'||ch==='d')r(c);r(fill[ch]);}
   }));
@@ -167,21 +166,26 @@ function hive(){
   const spots=([[],[0],[0,3],[0,2,4],[1,2,4,5],[0,1,2,4,5],[0,1,2,3,4,5]][groups.length]||[]).map(i=>sides[i]);
   const C=[360,330],pos={coordinator:[C[0],C[1]-15]};
   let cells='',bugs='';
-  const bug=(m,x,y,size,label)=>`<g transform="translate(${x-size/2} ${y-size/2})" opacity="${m.state==='killed'?.35:1}"><g transform="scale(${size/16})" shape-rendering="crispEdges">${critter(m.name,m.state).replace(/^<svg[^>]*>|<\/svg>$/g,'')}</g></g>`+(data.tasks.some(t=>t.owner===m.name)&&data.tasks.filter(t=>t.owner===m.name).every(t=>doneAt(t,last))?`<circle cx="${x+size/2}" cy="${y-size/2}" r="3" fill="#86b96b"/>`:'')+(label?`<text x="${x}" y="${y+size/2+11}" text-anchor="middle" fill="#888" font-size="10">${esc(short(m.name,11))}</text>`:'');
-  const cell=(cx,cy,title,done,total,y)=>`<polygon points="${hex(cx,cy,R-3)}" fill="${total&&done===total?'#17201a':'#141417'}" stroke="#232327" stroke-width="1.5"/>`
-    +(done?`<polygon points="${hex(cx,cy,R-4)}" fill="none" stroke="#86b96b" stroke-width="2.5" pathLength="100" stroke-dasharray="${100*done/total} 100"/>`:'')
-    +`<text x="${cx}" y="${y}" text-anchor="middle" fill="#eee" font-size="13" font-weight="600">${esc(short(title,18))}</text>`;
+  const bug=(m,x,y,size,label)=>`<g transform="translate(${x-size/2} ${y-size/2})" opacity="${m.state==='killed'?.35:1}"><g transform="scale(${size/16})" shape-rendering="crispEdges">${critter(m.name,m.state).replace(/^<svg[^>]*>|<\/svg>$/g,'')}</g></g>`+(data.tasks.some(t=>t.owner===m.name)&&data.tasks.filter(t=>t.owner===m.name).every(t=>doneAt(t,last))?`<circle cx="${x+size/2}" cy="${y-size/2}" r="3" fill="#3fd6b4"/>`:'')+(label?`<text x="${x}" y="${y+size/2+11}" text-anchor="middle" fill="#e6f5fc" font-size="10">${esc(short(m.name,11))}</text>`:'');
+  // A tank's water stands for the share of tasks done; a full one turns seafoam. Same look as hooks/art.ts.
+  const surface=(cy,done,total)=>total&&done===total?cy-H/2-12:cy+46-(total?done/total:0)*82;
+  const wave=(x,y)=>`M${x} ${y}q18 -6 36 0${'t36 0'.repeat(8)}V${y+230}H${x}z`;
+  const cell=(cx,cy,title,done,total,y)=>{const full=total&&done===total,id=`t${Math.round(cx)}-${Math.round(cy)}`;
+    return `<clipPath id="${id}"><polygon points="${hex(cx,cy,R-5)}"/></clipPath><polygon points="${hex(cx,cy,R-4)}" fill="#0a1a26"/>`
+    +`<g clip-path="url(#${id})"><g class="wave"><path d="${wave(cx-R,surface(cy,done,total))}" fill="url(#${full?'full':'wet'})"/></g></g>`
+    +`<polygon points="${hex(cx,cy,R-4)}" fill="none" stroke="${full?'#3fd6b4':'#3d7fa8'}" stroke-width="${full?2.5:1.8}" stroke-linejoin="round"/>`
+    +`<text x="${cx}" y="${y}" text-anchor="middle" fill="#fff" font-size="13" font-weight="600">${esc(short(title,18))}</text>`;};
   groups.forEach((g,i)=>{
     const cx=C[0]+spots[i][0],cy=C[1]+spots[i][1];
     const tasks=data.tasks.filter(t=>cellOf(t.group)===g),done=tasks.filter(t=>doneAt(t,last)).length;
-    cells+=cell(cx,cy,g,done,tasks.length,cy-H/2+26)+`<text x="${cx}" y="${cy-H/2+41}" text-anchor="middle" fill="#888" font-size="11">${tasks.length?done+"/"+tasks.length:""}</text>`;
+    cells+=cell(cx,cy,g,done,tasks.length,cy-H/2+26)+`<text x="${cx}" y="${cy-H/2+41}" text-anchor="middle" fill="#cfe9f5" font-size="11">${tasks.length?done+"/"+tasks.length:""}</text>`;
     const here=crew.filter(m=>cellOf(groupOf(m.name))===g);
     here.slice(0,5).forEach((m,j)=>{const row=j<3?0:1,n=row?Math.min(2,here.length-3):Math.min(3,here.length);
-      const x=cx+((j-row*3)-(n-1)/2)*56,y=cy-4+row*48;pos[m.name]=[x,y];bugs+=bug(m,x,y,30,true);});
+      const x=cx+((j-row*3)-(n-1)/2)*56,y=here.length>3?cy-12+row*48:tasks.length&&done===tasks.length?cy:Math.max(cy-12,surface(cy,done,tasks.length)-12);pos[m.name]=[x,y];bugs+=bug(m,x,y,30,true);});
     if(here.length>5){bugs+=`<text x="${cx+62}" y="${cy+48}" fill="#888" font-size="11">+${here.length-5}</text>`;here.slice(5).forEach(m=>pos[m.name]=[cx+62,cy+44]);}
   });
   const total=data.tasks.length,ok=data.tasks.filter(t=>doneAt(t,last)).length;
-  cells+=cell(C[0],C[1],'Coordinator',ok,total,C[1]+48)+`<text x="${C[0]}" y="${C[1]+64}" text-anchor="middle" fill="#888" font-size="11">${ok} of ${total} done</text>`;
+  cells+=cell(C[0],C[1],'Coordinator',ok,total,C[1]+48)+`<text x="${C[0]}" y="${C[1]+64}" text-anchor="middle" fill="#cfe9f5" font-size="11">${ok} of ${total} done</text>`;
   bugs+=bug(member('coordinator'),C[0],C[1]-15,48,false);
   const arc=(a,b,color,dash)=>{if(!pos[a]||!pos[b]||a===b)return '';const [x1,y1]=pos[a],[x2,y2]=pos[b],d=Math.hypot(x2-x1,y2-y1)||1,
     qx=(x1+x2)/2-(y2-y1)/d*30,qy=(y1+y2)/2+(x2-x1)/d*30;
@@ -193,10 +197,10 @@ function hive(){
     const p=data.posts.filter(p=>p.from===m.name).pop();
     if(p&&!names(p.text).includes('all'))for(const n of targets(p))if(member(n).state==='active')lines+=arc(m.name,n,'#e0bd45',true);
   }
-  if(last)for(const n of targets(last))lines+=arc(last.from,n,'#4f8ff7',false);
+  if(last)for(const n of targets(last))lines+=arc(last.from,n,'#3fb4f0',false);
   const card=last?`<div class="card"><div class="meta"><b>${esc(last.from)}</b><span>→ ${names(last.text).map(n=>'@'+esc(n)).join(' ')}</span><span class="right">${clock(last.time)}</span></div><div class="text">${fmt(last.text)}</div></div>`:'';
-  return `<svg class="hive" viewBox="0 0 720 ${data.tasks.length||groups.length?660:300}"><defs><marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0bd45"/></marker></defs>${cells}${lines}${bugs}</svg>
-  <div class="legend"><span style="--c:#6fcf7f">Tasks done</span><span style="--c:#4f8ff7">Message just sent</span><span style="--c:#e0bd45">Waiting on</span></div>${card}`;
+  return `<svg class="hive" viewBox="0 0 720 ${data.tasks.length||groups.length?660:300}"><defs><linearGradient id="wet" x2="0" y2="1"><stop stop-color="#2393cf"/><stop offset="1" stop-color="#0d3f66"/></linearGradient><linearGradient id="full" x2="0" y2="1"><stop stop-color="#1c9d94"/><stop offset="1" stop-color="#0c4a57"/></linearGradient><marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0bd45"/></marker></defs>${cells}${lines}${bugs}</svg>
+  <div class="legend"><span style="--c:#3fd6b4">Tasks done</span><span style="--c:#3fb4f0">Message just sent</span><span style="--c:#e0bd45">Waiting on</span></div>${card}`;
 }
 function overview(){
   const t=data.tasks,done=t.filter(t=>t.done),running=t.filter(t=>!t.done&&member(t.owner).state==='active');

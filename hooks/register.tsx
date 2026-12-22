@@ -146,7 +146,7 @@ export const register: Register = on => {
       'Svg' in ui ? <ui.Svg source={source} alt={alt} width={width} height={height} /> : null
     const label = (name: string) => (name === 'coordinator' ? 'Coordinator' : name)
     const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text)
-    const tint = { Moving: '#4f8ff7', Waiting: '#e0bd45', Done: '#86b96b' }
+    const tint = { Moving: '#3fb4f0', Waiting: '#e0bd45', Done: '#3fd6b4' }
     const stateWord = { active: 'Working', waiting: 'Standing by', killed: 'Retired' }
     const stateTint = { active: tint.Moving, waiting: tint.Waiting, killed: '#888888' }
     // Filled cards, so the panel reads as blocks and not as a stack of outlines.
@@ -408,7 +408,7 @@ export const register: Register = on => {
           <Box flexDirection="row" gap={1} flexWrap="wrap" justifyContent="space-between" alignItems="center">
             <Box flexDirection="row" gap={1} alignItems="center">
               {(['hive', 'mentions'] as const).map(graph => {
-                const name = graph === 'hive' ? 'Hive' : 'Mentions'
+                const name = graph === 'hive' ? 'Tanks' : 'Mentions'
                 return view.graph === graph
                   ? <Button key={graph} variant="secondary" label={name} onPress={set({ graph })} />
                   : <Button key={graph} plain label={name} onPress={set({ graph })} />

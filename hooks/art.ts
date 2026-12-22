@@ -17,34 +17,41 @@ const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…
 
 // o outline, b body, l light, d shade, w flap, e eye
 const PIXELS = [
-  '..........bb....', '.........b......', '........b.......', '.....oooooo.....',
-  '...oollllbboo...', '..olllbbbbbbbo..', '..olbbbbbbbbdo..', 'wwobbbbbbbbbdoww',
-  'wwobbebbbbebdoww', '.wobbbbbbbbbdow.', '..obbbbbbbbbdo..', '..obbbbbbbbddo..',
+  '............rr..', '............ss..', '............ss..', '.....oooooo.ss..',
+  '...oollllbbooss.', '..olllbbbbbbbos.', '..olbbbbbbbbdos.', '..obgggbgggdoss',
+  '..obgegbgegdos.', 'w.obgggbgggdo.w', 'wwobbbbbbbbbdoww', '..obbbbbbbbddo..',
   '...odbbbbddddo..', '....oodddddoo...', '.....dd...dd....',
 ]
 
-// One path per colour keeps a large team inside the drawing's size limit.
+// One path per color, with neighboring pixels joined, keeps a large team inside the drawing's size limit.
 export function critter(name: string, state: Member['state']): string {
-  const paths = new Map<string, string>()
-  const put = (fill: string, x: number, y: number, w = 1, h = 1) =>
-    paths.set(fill, `${paths.get(fill) ?? ''}M${x} ${y}h${w}v${h}h${-w}z`)
+  const paths = new Map<string, [number, number, number, number][]>()
+  const put = (fill: string, x: number, y: number, w = 1, h = 1): void => {
+    const boxes = paths.get(fill) ?? []
+    const prev = boxes[boxes.length - 1]
+    if (prev && prev[1] === y && prev[3] === h && prev[0] + prev[2] === x) prev[2] += w
+    else boxes.push([x, y, w, h])
+    paths.set(fill, boxes)
+  }
   const body = state === 'killed' ? '#777' : color(name)
   PIXELS.forEach((row, y) =>
     [...row].forEach((ch, x) => {
       if (ch === '.' || (ch === 'w' && state !== 'active')) return
       if (ch === 'o') return put('#15121a', x, y)
-      if (ch === 'w') return put('#d9deea', x, y)
-      put(body, x, y)
+      if (ch === 'w') return put(body, x, y)
+      if (ch === 'r' || ch === 's') return name === 'coordinator' ? undefined : put(ch === 'r' ? '#ff5d4d' : '#ffc93c', x, y)
+      if (ch === 'g') return put('#d8f6ff', x, y)
+      put(ch === 'e' ? '#d8f6ff' : body, x, y)
       if (ch === 'l') put('#ffffff66', x, y)
       if (ch === 'd') put('#00000044', x, y)
-      if (ch === 'e') put('#15121a', x, state === 'active' ? y : y + 0.6, 1, state === 'active' ? 2 : 0.4)
+      if (ch === 'e') put('#0b1520', x, state === 'active' ? y : y + 0.6, 1, state === 'active' ? 2 : 0.4)
     }),
   )
   if (name === 'coordinator') {
     for (const [x, y, w, h] of [[5, 1, 1, 2], [7, 0, 1, 3], [9, 1, 1, 2], [5, 2, 5, 2]] as const)
       put('#f5c542', x, y, w, h)
   }
-  return [...paths].map(([fill, d]) => `<path fill="${fill}" d="${d}"/>`).join('')
+  return [...paths].map(([fill, boxes]) => `<path fill="${fill}" d="${boxes.map(([x, y, w, h]) => `M${x} ${y}h${w}v${h}h${-w}z`).join('')}"/>`).join('')
 }
 
 export const avatar = (name: string, state: Member['state']) =>
@@ -57,24 +64,24 @@ const icon = (w: number, h: number, inner: string) =>
 export function strip(width: number, done: number, running: number, total: number): string {
   const part = (n: number) => (width * n) / Math.max(1, total)
   return icon(width, 6, `<clipPath id="r"><rect width="${width}" height="6" rx="3"/></clipPath><g clip-path="url(#r)"><rect width="${width}" height="6" fill="#80808040"/>` +
-    `<rect width="${part(done)}" height="6" fill="#86b96b"/><rect x="${part(done)}" width="${part(running)}" height="6" fill="#4f8ff7"/></g>`)
+    `<rect width="${part(done)}" height="6" fill="#3fd6b4"/><rect x="${part(done)}" width="${part(running)}" height="6" fill="#3fb4f0"/></g>`)
 }
 
 export const ring = (done: number, total: number) => icon(36, 36,
   `<g fill="none" stroke-width="4" transform="rotate(-90 18 18)"><circle cx="18" cy="18" r="15" stroke="#80808040"/>` +
-    `<circle cx="18" cy="18" r="15" stroke="#86b96b" pathLength="100" stroke-dasharray="${(100 * done) / Math.max(1, total)} 100"/></g>`)
+    `<circle cx="18" cy="18" r="15" stroke="#3fd6b4" pathLength="100" stroke-dasharray="${(100 * done) / Math.max(1, total)} 100"/></g>`)
 
 // A thread's progress: green for done, blue for what is being worked now.
 export function bar(done: number, running: number, total: number): string {
   const green = (32 * done) / Math.max(1, total)
   const blue = (32 * running) / Math.max(1, total)
   return icon(32, 6,
-    `<rect width="32" height="6" rx="3" fill="#2a2a30"/><rect width="${green}" height="6" rx="3" fill="#86b96b"/>` +
-      `<rect x="${green}" width="${blue}" height="6" fill="#4f8ff7"/>`)
+    `<rect width="32" height="6" rx="3" fill="#2a2a30"/><rect width="${green}" height="6" rx="3" fill="#3fd6b4"/>` +
+      `<rect x="${green}" width="${blue}" height="6" fill="#3fb4f0"/>`)
 }
 
 export const spinner = icon(16, 16,
-  '<circle cx="8" cy="8" r="6" fill="none" stroke="#4f8ff7" stroke-width="2" stroke-dasharray="26 12">' +
+  '<circle cx="8" cy="8" r="6" fill="none" stroke="#3fb4f0" stroke-width="2" stroke-dasharray="26 12">' +
     '<animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="1s" repeatCount="indefinite"/></circle>')
 
 export const memberOf = (board: Board, name: string): Member =>
@@ -89,14 +96,28 @@ export function mentioned(board: Board, post: Post): string[] {
 
 // The frame is the part of the canvas that gets drawn; the size sets how big it shows.
 export const FRAME = { hive: [74, 28, 572, 636], mentions: [20, 30, 680, 480] } as const
+const swell = (x: number, y: number, w: number, h: number, len: number, amp: number) => {
+  let d = `M${x} ${y}`
+  for (let i = 0; i < Math.ceil(w / len) + 1; i++) d += `q${len / 4} ${-amp} ${len / 2} 0t${len / 2} 0`
+  return `${d}V${y + h}H${x}z`
+}
 const svg = ([x, y, w, h]: readonly [number, number, number, number], inner: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}" font-family="system-ui,sans-serif">` +
-  `<defs><pattern id="c" width="42" height="24.25" patternUnits="userSpaceOnUse"><path d="M7 0L0 12.1L7 24.25M7 0H21L28 12.1L21 24.25H7M28 12.1H42" fill="none" stroke="#1b1b22"/></pattern></defs>` +
-  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#0c0c10"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="url(#c)"/>` +
-  `<style>.f{stroke-dasharray:8 4;animation:f .6s linear infinite}@keyframes f{to{stroke-dashoffset:-12}}</style>${inner}</svg>`
+  `<defs><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#0c2433"/><stop offset="1" stop-color="#050c14"/></linearGradient>` +
+  `<linearGradient id="ray" x2="0" y2="1"><stop stop-color="#9fe4ff" stop-opacity=".05"/><stop offset="1" stop-color="#9fe4ff" stop-opacity="0"/></linearGradient>` +
+  `<linearGradient id="wet" x2="0" y2="1"><stop stop-color="#2393cf"/><stop offset="1" stop-color="#0d3f66"/></linearGradient>` +
+  `<linearGradient id="full" x2="0" y2="1"><stop stop-color="#1c9d94"/><stop offset="1" stop-color="#0c4a57"/></linearGradient>` +
+  `<clipPath id="page"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/></clipPath></defs>` +
+  `<g clip-path="url(#page)"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#sea)"/>` +
+  [[0.08, 60, 150], [0.36, 40, 120], [0.66, 80, 190]].map(([at, top, low]) => `<path d="M${x + w * at!} ${y}h${top}l${-70 + (low! - top!)} ${h}h${-low!}z" fill="url(#ray)"/>`).join('') + `</g>` +
+  `<style>.f{stroke-dasharray:8 4;animation:f .6s linear infinite}@keyframes f{to{stroke-dashoffset:-12}}` +
+  `.w{animation:w 5s linear infinite}.v{animation:w 8s linear infinite reverse}@keyframes w{to{transform:translateX(-72px)}}` +
+  `.b{animation:b 3s ease-in-out infinite}@keyframes b{50%{transform:translateY(-3px)}}` +
+  `.o{animation:o 3.4s ease-in infinite}@keyframes o{0%{transform:translateY(0);opacity:0}15%{opacity:.75}100%{transform:translateY(-58px);opacity:0}}` +
+  `@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>${inner}</svg>`
 
-const sprite = (m: Member, x: number, y: number, size: number) =>
-  `<g transform="translate(${x - size / 2} ${y - size / 2}) scale(${size / 16})" shape-rendering="crispEdges">${critter(m.name, m.state)}</g>`
+const sprite = (m: Member, x: number, y: number, size: number, beat = 0) =>
+  `<g class="b" style="animation-delay:${-beat * 0.7}s"><g transform="translate(${x - size / 2} ${y - size / 2}) scale(${size / 16})" shape-rendering="crispEdges">${critter(m.name, m.state)}</g></g>`
 
 const line = (a: [number, number], b: [number, number], stroke: string, cls: string, width = 1.5) => {
   const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
@@ -125,9 +146,22 @@ export function hive(board: Board, at: number | null): string {
     [4, 5, 0, 1, 2, 3].map(i => `${cx + r * Math.cos((i * Math.PI) / 3)},${cy + r * Math.sin((i * Math.PI) / 3)}`).join(' ')
   const text = (x: number, y: number, s: string, size = 11, fill = '#888') =>
     `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" fill="${fill}">${esc(s)}</text>`
-  const cell = (cx: number, cy: number, done: number, total: number, busy: boolean) =>
-    `<polygon points="${hex(cx, cy, R - 3)}" fill="${total && done === total ? '#16241b' : busy ? '#151a28' : '#16161b'}" stroke="${busy ? '#33507f' : '#2e2e37'}" stroke-width="1.5"/>` +
-    (done ? `<polygon points="${hex(cx, cy, R - 4)}" fill="none" stroke="#86b96b" stroke-width="2.5" pathLength="100" stroke-dasharray="${(100 * done) / total} 100"/>` : '')
+  // A glass tank. Its water stands for the share of tasks done; a full tank turns seafoam.
+  const surface = (cy: number, done: number, total: number) => (total && done === total ? cy - H / 2 - 12 : cy + 46 - (total ? done / total : 0) * 82)
+  let tanks = 0
+  const cell = (cx: number, cy: number, done: number, total: number, busy: boolean) => {
+    const id = `t${tanks++}`
+    const isFull = total > 0 && done === total
+    const top = surface(cy, done, total)
+    const shape = `<polygon points="${hex(cx, cy, R - 9)}" stroke-width="10" stroke-linejoin="round"`
+    const bubbles = busy ? [[-46, 0], [18, 1.3], [58, 2.2]].map(([dx, wait]) =>
+      `<circle class="o" style="animation-delay:${-wait!}s" cx="${cx + dx!}" cy="${cy + 84}" r="${2 + wait! / 2}" fill="none" stroke="#bfeaff"/>`).join('') : ''
+    return `<clipPath id="${id}">${shape}/></clipPath>${shape} fill="#0a1a26" stroke="#0a1a26"/><g clip-path="url(#${id})">` +
+      `<g class="v"><path d="${swell(cx - R, top - 4, 2 * R + 72, 200, 72, 5)}" fill="${isFull ? '#1c9d94' : '#2393cf'}" opacity=".45"/></g>` +
+      `<g class="w"><path d="${swell(cx - R, top, 2 * R + 72, 200, 72, 6)}" fill="url(#${isFull ? 'full' : 'wet'})"/></g>${bubbles}</g>` +
+      `<polygon points="${hex(cx, cy, R - 4)}" fill="none" stroke="${isFull ? '#3fd6b4' : busy ? '#3d7fa8' : '#2a4a5e'}" stroke-width="${isFull ? 2.5 : 1.8}" stroke-linejoin="round"/>` +
+      `<path d="M${cx - R + 17} ${cy - 6}L${cx - R / 2 + 5} ${cy - H / 2 + 14}" stroke="#fff" stroke-opacity=".16" stroke-width="4" stroke-linecap="round"/>`
+  }
   // Clockwise from the top. Fewer than six groups spread evenly instead of bunching on one side.
   const sides = [[0, -H], [1.5 * R, -H / 2], [1.5 * R, H / 2], [0, H], [-1.5 * R, H / 2], [-1.5 * R, -H / 2]] as const
   const spots = ([[], [0], [0, 3], [0, 2, 4], [1, 2, 4, 5], [0, 1, 2, 4, 5], [0, 1, 2, 3, 4, 5]][groups.length] ?? []).map(i => sides[i])
@@ -140,24 +174,25 @@ export function hive(board: Board, at: number | null): string {
     const tasks = board.tasks.filter(t => cellOf(t.group) === g)
     const done = tasks.filter(isDone).length
     cells += cell(cx, cy, done, tasks.length, tasks.some(t => !isDone(t) && memberOf(board, t.owner).state === 'active')) + text(cx, cy - H / 2 + 26, short(g, 18), 13, '#eee') +
-      (tasks.length ? text(cx, cy - H / 2 + 41, `${done}/${tasks.length}`) : '')
+      (tasks.length ? text(cx, cy - H / 2 + 41, `${done}/${tasks.length}`, 11, '#a9cbdb') : '')
     const here = crew.filter(m => cellOf(groupOf(m.name)) === g)
     here.slice(0, 6).forEach((m, j) => {
       const row = j < 3 ? 0 : 1
       const n = Math.min(3, here.length - row * 3)
       const x = cx + (j - row * 3 - (n - 1) / 2) * 56
-      const y = cy - 4 + row * 54
+      // They ride the water, and stay clear of the title when it is high.
+      const y = here.length > 3 ? cy - 12 + row * 54 : done === tasks.length ? cy : Math.max(cy - 12, surface(cy, done, tasks.length) - 14)
       pos.set(m.name, [x, y])
       const mine = board.tasks.filter(t => t.owner === m.name)
-      bugs += sprite(m, x, y, 38) + text(x, y + 30, short(m.name, 11), 10, '#b9b9c4') +
-        (mine.length && mine.every(isDone) ? `<circle cx="${x + 17}" cy="${y - 15}" r="3" fill="#86b96b"/>` : '')
+      bugs += sprite(m, x, y, 38, j + i) + text(x, y + 31, short(m.name, 11), 10, '#e6f5fc') +
+        (mine.length && mine.every(isDone) ? `<circle cx="${x - 18}" cy="${y - 13}" r="3.5" stroke="#0a1a26" fill="#3fd6b4"/>` : '')
     })
     if (here.length > 6) bugs += text(cx, cy + 92, `+${here.length - 6} more`)
   })
   const done = board.tasks.filter(isDone).length
-  cells += cell(360, 330, done, board.tasks.length, false) + text(360, 378, 'Coordinator', 13, '#eee') +
-    text(360, 394, `${done} of ${board.tasks.length} done`)
-  bugs += sprite(memberOf(board, 'coordinator'), 360, 312, 60)
+  cells += cell(360, 330, done, board.tasks.length, false) + text(360, 384, 'Coordinator', 13, '#fff') +
+    text(360, 400, `${done} of ${board.tasks.length} done`, 11, '#d3ecf7')
+  bugs += sprite(memberOf(board, 'coordinator'), 360, 322, 56)
   let lines = ''
   const link = (a: string, b: string, stroke: string, cls: string) => {
     const from = pos.get(a)
@@ -172,10 +207,10 @@ export function hive(board: Board, at: number | null): string {
           if (memberOf(board, n).state === 'active') link(m.name, n, '#e0bd45', 'stroke-dasharray="5 4"')
     }
   }
-  if (last) for (const n of mentioned(board, last)) link(last.from, n, '#4f8ff7', 'class="f"')
-  const key = [['#86b96b', 'done'], ['#4f8ff7', 'just sent'], ['#e0bd45', 'waiting on']] as const
+  if (last) for (const n of mentioned(board, last)) link(last.from, n, '#3fb4f0', 'class="f"')
+  const key = [['#3fd6b4', 'done'], ['#3fb4f0', 'just sent'], ['#e0bd45', 'waiting on']] as const
   const legend = key.map(([fill, label], i) =>
-    `<circle cx="${250 + i * 84}" cy="646" r="4" fill="${fill}"/><text x="${259 + i * 84}" y="650" font-size="11" fill="#9a9aa6">${label}</text>`).join('')
+    `<circle cx="${250 + i * 84}" cy="646" r="4" fill="${fill}"/><text x="${259 + i * 84}" y="650" font-size="11" fill="#a9cbdb">${label}</text>`).join('')
   return svg(FRAME.hive, cells + lines + bugs + legend)
 }
 
@@ -201,7 +236,7 @@ export function mentions(board: Board, at: number | null): string {
   }
   for (const m of board.members) {
     const [x, y] = pos.get(m.name) ?? [0, 0]
-    out += `<rect x="${x - 62}" y="${y - 20}" width="124" height="40" rx="20" fill="#17171c" stroke="${color(m.name)}66"/>` +
+    out += `<rect x="${x - 62}" y="${y - 20}" width="124" height="40" rx="20" fill="#0a1a26" stroke="${color(m.name)}66"/>` +
       sprite(m, x - 40, y, 30) + `<text x="${x - 20}" y="${y + 4}" font-size="12" fill="#ddd">${esc(short(m.name, 12))}</text>`
   }
   return svg(FRAME.mentions, out)

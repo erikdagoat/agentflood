@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- New water look: each part of the job is a tank that fills as its tasks get done.
+
 ## 0.4.0
 
 - Renamed from Swarm to AgentFlood. Commands are now `/agentflood:flood`, `/agentflood:board` and `/flood-panel`.

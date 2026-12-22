@@ -22,7 +22,7 @@
   <img src="assets/demo.gif" alt="A team of 12 agents building a recipe app, from first message to finished" width="520">
 </p>
 
-<p align="center"><sub>A sample run, start to finish. Each hexagon is a part of the job, and its border fills in as the work gets done.</sub></p>
+<p align="center"><sub>A sample run, start to finish. Each tank is a part of the job, and it fills with water as the work gets done.</sub></p>
 
 ## Why flood it
 
@@ -79,7 +79,7 @@ To pick a model for a role, just say so: *"use Opus for the verifier"*. Otherwis
   </tr>
 </table>
 
-The **Graph** tab is the hive shown at the top. Press play to replay the run message by message.
+The **Graph** tab is the tanks shown at the top. Press play to replay the run message by message.
 
 ## How it works
 

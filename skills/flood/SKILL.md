@@ -44,7 +44,7 @@ Then one command opens the board, posts the briefs and registers the team:
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/board.js" setup "<board>" "<board>/plan.json"
 
-List every piece of work in `tasks`, under 1 to 6 short group names, each named for the result it delivers, never for an agent, and describe each group in one line in `groups`. Give every member a task, verifiers included; the live Hive graph draws one cell per group around the coordinator, six at most, and counts what is done. Give each distinct kind of work its own group instead of lumping them together, but never invent one to fill a side. Put each member's task ids in its brief.
+List every piece of work in `tasks`, under 1 to 6 short group names, each named for the result it delivers, never for an agent, and describe each group in one line in `groups`. Give every member a task, verifiers included; the live Tanks graph draws one tank per group around the coordinator, six at most, and counts what is done. Give each distinct kind of work its own group instead of lumping them together, but never invent one to fill a side. Put each member's task ids in its brief.
 
 Each agent starts cold: it has not seen this conversation or the files you read. So a brief must stand on its own and be short: what it owns, what it must not touch, what it cannot easily find itself, what "done" means and what evidence to show, and who to hand to next. The whole team can read it.
 
