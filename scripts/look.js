@@ -141,8 +141,9 @@ async function cleanUp() {
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => done(2));
   const limit = setTimeout(() => { console.log('Stopped after 90 seconds; pages above were checked.'); done(2); }, 90000);
   try {
-    for (let i = 0; i < 100 && !port; i++) { await sleep(100); try { port = portOf(profile); } catch {} }
-    if (!port) throw new Error('the browser gave no port');
+    // The very first start on a slow computer can take half a minute.
+    for (let i = 0; i < 400 && !port && child.exitCode === null; i++) { await sleep(100); try { port = portOf(profile); } catch {} }
+    if (!port) throw new Error(child.exitCode === null ? 'the browser did not get going within 40 seconds' : `the browser stopped at once (code ${child.exitCode})`);
     const own = new URL(start);
     // One page at one size, in a tab of its own.
     const visit = async (url, [width, height, size], n, act) => {
