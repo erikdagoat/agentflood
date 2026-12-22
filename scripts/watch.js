@@ -13,9 +13,8 @@ if (!dir) {
   } catch {}
   dir = runs.pop();
 }
+if (dir) L.checkBoard(dir);
 if (!dir || !process.stdin.isTTY) { console.error('Run in a terminal, in a project where a team has run.'); process.exit(1); }
-
-L.checkBoard(dir);
 
 let sel = 0, follow = true, show = true, zoom = false, filter = null, scroll = 0;
 const c = (n, s) => `\x1b[${n}m${s}\x1b[0m`;
@@ -27,7 +26,7 @@ const ago = t => { const s = (Date.now() - new Date(t)) / 1000; return s < 60 ? 
 function draw() {
   const w = process.stdout.columns || 100, h = process.stdout.rows || 30;
   const all = L.posts(dir), members = L.members(dir);
-  const posts = filter ? all.filter(p => p.from === filter || L.mentions(p.text, filter)) : all;
+  const posts = filter ? all.filter(p => p.from === filter || L.mentions(p.text, filter, members.map(m => m.name))) : all;
   if (follow) sel = posts.length - 1;
   sel = Math.max(0, Math.min(sel, posts.length - 1));
   const line = c(90, '─'.repeat(w));

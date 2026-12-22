@@ -8,9 +8,9 @@ const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >
 const given = new Map<string, string>()
 export function giveColors(names: string[]): void {
   given.clear()
-  names.filter(n => !SHELL[n]).sort().forEach((n, i) => given.set(n, BODY[i % BODY.length] ?? '#a08cf0'))
+  names.filter(n => !Object.hasOwn(SHELL, n)).sort().forEach((n, i) => given.set(n, BODY[i % BODY.length] ?? '#a08cf0'))
 }
-export const color = (n: string) => SHELL[n] ?? given.get(n) ?? BODY[hash(n) % BODY.length] ?? '#a08cf0'
+export const color = (n: string) => (Object.hasOwn(SHELL, n) ? SHELL[n] : undefined) ?? given.get(n) ?? BODY[hash(n) % BODY.length] ?? '#a08cf0'
 export const esc = (s: string) =>
   s.replace(/[\x00-\x08\x0b-\x1f]/g, ' ').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -85,13 +85,14 @@ export const spinner = icon(16, 16,
     '<animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="1s" repeatCount="indefinite"/></circle>')
 
 export const memberOf = (board: Board, name: string): Member =>
-  board.members.find(m => m.name === name) ?? { name, state: 'waiting' }
+  board.members.find(m => m.name === name) ?? { name, state: 'waiting', owns: [] }
 
 export function mentioned(board: Board, post: Post): string[] {
-  const calls = new Set((post.text.match(/@[\w-]+/g) ?? []).map(s => s.slice(1)))
-  return board.members
-    .map(m => m.name)
-    .filter(n => n !== post.from && (calls.has('all') || calls.has(n) || calls.has(n.replace(/-\d+$/, ''))))
+  const calls = new Set((post.text.match(/@[\w-]+/g) ?? []).map(s => s.slice(1).toLowerCase()))
+  const names = board.members.map(m => m.name)
+  // An exact name wins over a group: @verifier is not @verifier-2 where somebody is called verifier.
+  const group = (n: string) => n.replace(/-\d+$/, '')
+  return names.filter(n => n !== post.from && (calls.has('all') || calls.has(n) || (calls.has(group(n)) && !names.includes(group(n)))))
 }
 
 // The frame is the part of the canvas that gets drawn; the size sets how big it shows.
@@ -132,6 +133,9 @@ export function hive(board: Board, at: number | null): string {
   const H = R * Math.sqrt(3)
   const last = board.posts[(at ?? board.posts.length) - 1]
   const isDone = (t: { done?: string }) => !!t.done && (at === null || (!!last && t.done <= last.time))
+  // Built but not checked yet counts for half the water.
+  const isBuilt = (t: { built?: string }) => !!t.built && (at === null || (!!last && t.built <= last.time))
+  const level = (tasks: Board['tasks']) => tasks.reduce((sum, t) => sum + (isDone(t) ? 1 : isBuilt(t) ? 0.5 : 0), 0)
   const crew = board.members.filter(m => m.name !== 'coordinator' && m.name !== 'monitor')
   const groupOf = (name: string) => {
     const mine = board.tasks.filter(t => t.owner === name)
@@ -149,10 +153,10 @@ export function hive(board: Board, at: number | null): string {
   // A glass tank. Its water stands for the share of tasks done; a full tank turns seafoam.
   const surface = (cy: number, done: number, total: number) => (total && done === total ? cy - H / 2 - 12 : cy + 46 - (total ? done / total : 0) * 82)
   let tanks = 0
-  const cell = (cx: number, cy: number, done: number, total: number, busy: boolean) => {
+  const cell = (cx: number, cy: number, done: number, total: number, busy: boolean, wet = done) => {
     const id = `t${tanks++}`
     const isFull = total > 0 && done === total
-    const top = surface(cy, done, total)
+    const top = surface(cy, wet, total)
     const shape = `<polygon points="${hex(cx, cy, R - 9)}" stroke-width="10" stroke-linejoin="round"`
     const bubbles = busy ? [[-46, 0], [18, 1.3], [58, 2.2]].map(([dx, wait]) =>
       `<circle class="o" style="animation-delay:${-wait!}s" cx="${cx + dx!}" cy="${cy + 84}" r="${2 + wait! / 2}" fill="none" stroke="#bfeaff"/>`).join('') : ''
@@ -173,7 +177,7 @@ export function hive(board: Board, at: number | null): string {
     const cy = 330 + (spots[i]?.[1] ?? 0)
     const tasks = board.tasks.filter(t => cellOf(t.group) === g)
     const done = tasks.filter(isDone).length
-    cells += cell(cx, cy, done, tasks.length, tasks.some(t => !isDone(t) && memberOf(board, t.owner).state === 'active')) + text(cx, cy - H / 2 + 26, short(g, 18), 13, '#eee') +
+    cells += cell(cx, cy, done, tasks.length, tasks.some(t => !isDone(t) && memberOf(board, t.owner).state === 'active'), level(tasks)) + text(cx, cy - H / 2 + 26, short(g, 18), 13, '#eee') +
       (tasks.length ? text(cx, cy - H / 2 + 41, `${done}/${tasks.length}`, 11, '#a9cbdb') : '')
     const here = crew.filter(m => cellOf(groupOf(m.name)) === g)
     here.slice(0, 6).forEach((m, j) => {
@@ -181,7 +185,7 @@ export function hive(board: Board, at: number | null): string {
       const n = Math.min(3, here.length - row * 3)
       const x = cx + (j - row * 3 - (n - 1) / 2) * 56
       // They ride the water, and stay clear of the title when it is high.
-      const y = here.length > 3 ? cy - 12 + row * 54 : done === tasks.length ? cy : Math.max(cy - 12, surface(cy, done, tasks.length) - 14)
+      const y = here.length > 3 ? cy - 12 + row * 54 : done === tasks.length ? cy : Math.max(cy - 12, surface(cy, level(tasks), tasks.length) - 14)
       pos.set(m.name, [x, y])
       const mine = board.tasks.filter(t => t.owner === m.name)
       bugs += sprite(m, x, y, 38, j + i) + text(x, y + 31, short(m.name, 11), 10, '#e6f5fc') +
@@ -190,8 +194,8 @@ export function hive(board: Board, at: number | null): string {
     if (here.length > 6) bugs += text(cx, cy + 92, `+${here.length - 6} more`)
   })
   const done = board.tasks.filter(isDone).length
-  cells += cell(360, 330, done, board.tasks.length, false) + text(360, 384, 'Coordinator', 13, '#fff') +
-    text(360, 400, `${done} of ${board.tasks.length} done`, 11, '#d3ecf7')
+  cells += cell(360, 330, done, board.tasks.length, false, level(board.tasks)) + text(360, 384, 'Coordinator', 13, '#fff') +
+    text(360, 400, `${done} of ${board.tasks.length} checked`, 11, '#d3ecf7')
   bugs += sprite(memberOf(board, 'coordinator'), 360, 322, 56)
   let lines = ''
   const link = (a: string, b: string, stroke: string, cls: string) => {
@@ -208,7 +212,7 @@ export function hive(board: Board, at: number | null): string {
     }
   }
   if (last) for (const n of mentioned(board, last)) link(last.from, n, '#3fb4f0', 'class="f"')
-  const key = [['#3fd6b4', 'done'], ['#3fb4f0', 'just sent'], ['#e0bd45', 'waiting on']] as const
+  const key = [['#3fd6b4', 'checked'], ['#3fb4f0', 'just sent'], ['#e0bd45', 'waiting on']] as const
   const legend = key.map(([fill, label], i) =>
     `<circle cx="${250 + i * 84}" cy="646" r="4" fill="${fill}"/><text x="${259 + i * 84}" y="650" font-size="11" fill="#a9cbdb">${label}</text>`).join('')
   return svg(FRAME.hive, cells + lines + bugs + legend)

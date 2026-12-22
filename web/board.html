@@ -92,8 +92,9 @@ function critter(n,state){
 }
 const bg=n=>COLORS[n]||PALETTE[hash(n)%PALETTE.length];
 const avatar=(n,state)=>`<div class="av ${state||member(n).state}" style="background:${bg(n)}">${critter(n,state||member(n).state)}</div>`;
-const names=t=>[...new Set((t.match(/@[\w-]+/g)||[]).map(s=>s.slice(1)))].filter(n=>n==='all'||data.members.some(m=>m.name===n||m.name.replace(/-\d+$/,'')===n));
-const hits=(t,who)=>names(t).some(n=>n==='all'||n===who||n===who.replace(/-\d+$/,''));
+const names=t=>[...new Set((t.match(/@[\w-]+/g)||[]).map(s=>s.slice(1).toLowerCase()))].filter(n=>n==='all'||data.members.some(m=>m.name===n||m.name.replace(/-\d+$/,'')===n));
+// An exact name wins over a group: @verifier is not @verifier-2 where somebody is called verifier.
+const hits=(t,who)=>{const g=who.replace(/-\d+$/,'');return names(t).some(n=>n==='all'||n===who||(n===g&&!data.members.some(m=>m.name===g)));};
 const fmt=t=>esc(t).replace(/`([^`\n]+)`/g,'<code>$1</code>');
 const clock=t=>new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
 
@@ -124,7 +125,7 @@ function graph(){
     if(to.includes('all')){broadcasts++;to=to.filter(n=>n!=='all');
       if($('expand').checked)to=[...to,...data.members.map(m=>m.name)];}
     else if(!to.length)lonely.add(p.from);
-    for(const n of new Set(to.flatMap(n=>data.members.filter(m=>m.name===n||m.name.replace(/-\d+$/,'')===n).map(m=>m.name)))){
+    for(const n of new Set(to.flatMap(n=>data.members.map(m=>m.name).filter(w=>hits('@'+n,w))))){
       if(n===p.from)continue;active.add(n);const k=p.from+'>'+n;edges[k]=(edges[k]||0)+1;}
   }
   const list=data.members.filter(m=>!$('hide').checked||active.has(m.name)),pos={};
@@ -203,14 +204,16 @@ function hive(){
   <div class="legend"><span style="--c:#3fd6b4">Tasks done</span><span style="--c:#3fb4f0">Message just sent</span><span style="--c:#e0bd45">Waiting on</span></div>${card}`;
 }
 function overview(){
-  const t=data.tasks,done=t.filter(t=>t.done),running=t.filter(t=>!t.done&&member(t.owner).state==='active');
+  const t=data.tasks,done=t.filter(t=>t.done),running=t.filter(t=>!t.done&&!t.built&&!t.parked&&member(t.owner).state==='active');
   const stuck={};
   for(const m of data.members.filter(m=>m.state==='waiting')){const p=data.posts.filter(p=>p.from===m.name).pop();
     if(p&&!names(p.text).includes('all'))for(const n of names(p.text))if(n!==m.name&&member(n).state==='active')stuck[n]=(stuck[n]||0)+1;}
   const goal=(data.posts[0]?.text||'').replace(/^@all TASK: /,'');
+  const yours=t.filter(t=>t.parked&&t.needsUser&&!t.done);
+  const ask=yours.length?`<h3>Waiting on you · ${yours.length}</h3>`+yours.map(t=>`<div class="card" style="margin:4px 0"><b>${esc(t.title)}</b><div class="text">${esc(t.parked)}</div></div>`).join(''):'';
   const threads=[...new Set(t.map(t=>t.group))].map(g=>{const all=t.filter(t=>t.group===g),ok=all.filter(t=>t.done).length;
-    return `<h3>${esc(g)} · ${ok}/${all.length}</h3>`+all.map(t=>`<div class="member" data-m="${esc(t.owner)}">${avatar(t.owner)}<div class="col"><div class="meta"><b>${esc(t.title)}</b><span class="right">${t.done?'✓ done':member(t.owner).state==='active'?'running':'queued'}</span></div><div class="dim">@${esc(t.owner)}</div></div></div>`).join('');}).join('');
-  return `<p style="margin:14px 0">${esc(goal)}</p><div class="meta"><b>${done.length} of ${t.length} tasks done</b><span>${running.length} running</span><span>${Object.entries(stuck).map(([n,c])=>`${c} waiting on @${esc(n)}`).join(' · ')}</span></div>${threads}<h3>Team</h3><div class="team">${data.members.map(m=>`<div class="member" data-m="${esc(m.name)}">${avatar(m.name)}<span>${esc(m.name)}</span></div>`).join('')}</div>`;
+    return `<h3>${esc(g)} · ${ok}/${all.length}</h3>`+all.map(t=>`<div class="member" data-m="${esc(t.owner)}">${avatar(t.owner)}<div class="col"><div class="meta"><b>${esc(t.title)}</b><span class="right">${t.done?'✓ checked':t.parked?(t.needsUser?'waiting on you: ':'set aside: ')+esc(t.parked):t.built?'being checked':member(t.owner).state==='active'?'running':'queued'}</span></div><div class="dim">@${esc(t.owner)}</div></div></div>`).join('');}).join('');
+  return `<p style="margin:14px 0">${esc(goal)}</p><div class="meta"><b>${done.length} of ${t.length} tasks checked</b><span>${running.length} running</span><span>${Object.entries(stuck).map(([n,c])=>`${c} waiting on @${esc(n)}`).join(' · ')}</span></div>${ask}${threads}<h3>Team</h3><div class="team">${data.members.map(m=>`<div class="member" data-m="${esc(m.name)}">${avatar(m.name)}<span>${esc(m.name)}</span></div>`).join('')}</div>`;
 }
 function render(){
   $('title').textContent=data.title;$('nb').textContent=data.posts.length;$('nm').textContent=data.members.length;
@@ -222,7 +225,7 @@ function render(){
   if(html!==last){const m=$('main'),y=m.scrollTop;m.innerHTML=last=html;m.scrollTop=tab==='board'&&follow?m.scrollHeight:y;}
 }
 async function poll(){
-  try{data=await(await fetch('/data',{cache:'no-store'})).json();$('live').className='live';$('live').textContent='Live';render();}
+  try{data=await(await fetch('/data'+location.search,{cache:'no-store'})).json();$('live').className='live';$('live').textContent='Live';render();}
   catch{$('live').className='live off';$('live').textContent='Offline';}
   setTimeout(poll,1000);
 }

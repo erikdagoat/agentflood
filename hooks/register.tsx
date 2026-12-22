@@ -2,10 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { Board, Member, Post, Task, View } from '../types'
+import { absolute, boardCommand, cleanMember, cleanMeta, cleanPost, cleanTask, forbidden, isClosed as closed, ownerOf } from './clean'
 import { FRAME, avatar, bar, color, giveColors, hive, ring, spinner, strip, memberOf, mentioned, mentions } from './art'
 
 const PANE = 'agentflood'
-const boardAtom = atom({ plugin: 'agentflood', key: 'board' } as const, null as Board | null, { shape: 'board-2' })
+const boardAtom = atom({ plugin: 'agentflood', key: 'board' } as const, null as Board | null, { shape: 'board-3' })
+// The boards this chat has worked with, the latest last. Any other board in the folder may be somebody else's.
+const runsAtom = atom({ plugin: 'agentflood', key: 'runs' } as const, [] as string[], { shape: 'runs-1' })
 const viewAtom = atom(
   { plugin: 'agentflood', key: 'view' } as const,
   { tab: 'graph', member: '', query: '', graph: 'hive', at: null, playing: false, page: 0, open: 0, thread: '' } as View,
@@ -23,12 +26,15 @@ export const register: Register = on => {
   let shown = ''
   let pinned = ''
   let opened = ''
+  let newest = async () => ''
   let ticks = 0
+  // Which agent signed which board, learned from its own board commands.
+  const signed = new Map<string, { dir: string; me: string }>()
 
   on('session.start', async ($, e, next) => {
-    const json = async <T,>(path: string): Promise<T | null> => {
+    const json = async (path: string): Promise<unknown> => {
       try {
-        return JSON.parse(await $.fs.read(path)) as T
+        return JSON.parse(await $.fs.read(path))
       } catch {
         return null
       }
@@ -40,13 +46,12 @@ export const register: Register = on => {
         return []
       }
     }
-    const folder = async <T,>(path: string) =>
-      (await Promise.all((await list(path)).filter(f => f.name.endsWith('.json')).map(f => json<T>(`${path}/${f.name}`))))
-        .filter((x): x is Awaited<T> => x !== null)
+    const folder = async <T,>(path: string, clean: (v: unknown) => T | null) =>
+      (await Promise.all((await list(path)).filter(f => f.kind === 'file' && f.name.endsWith('.json')).slice(0, 500).map(f => json(`${path}/${f.name}`))))
+        .map(clean).filter((x): x is Awaited<T> & T => x !== null)
 
-    // The newest run under .agentflood, by when it last had a post.
-    const newest = async () => {
-      if (pinned) return pinned
+    // The newest run under .agentflood, by when it last had a post. Only for somebody who asks to see it.
+    newest = async () => {
       const root = `${await $.session.cwd()}/.agentflood`
       let best = ''
       let when = 0
@@ -63,29 +68,27 @@ export const register: Register = on => {
     }
 
     const refresh = async () => {
-      const dir = await newest()
+      const runs = await read($, runsAtom)
+      const dir = pinned || runs[runs.length - 1]
       if (!dir) return
       if (dir !== cached) {
         cache.clear()
         cached = dir
       }
-      const files = (await list(`${dir}/posts`)).map(f => parseInt(f.name, 10)).filter(n => n > 0)
+      const files = (await list(`${dir}/posts`)).filter(f => f.kind === 'file' && /^\d{1,6}\.json$/.test(f.name)).map(f => parseInt(f.name, 10)).sort((a, b) => a - b).slice(-600)
       for (const n of files) {
         if (cache.has(n)) continue
-        const post = await json<Post>(`${dir}/posts/${String(n).padStart(4, '0')}.json`)
+        const post = cleanPost(await json(`${dir}/posts/${String(n).padStart(4, '0')}.json`), n)
         if (post) cache.set(n, post)
       }
-      const members = await folder<Member>(`${dir}/members`)
+      const members = await folder<Member>(`${dir}/members`, cleanMember)
       members.sort((a, b) => Number(b.name === 'coordinator') - Number(a.name === 'coordinator') || a.name.localeCompare(b.name))
-      const tasks = await folder<Task>(`${dir}/tasks`)
+      const tasks = await folder<Task>(`${dir}/tasks`, cleanTask)
       tasks.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
-      const meta = await json<Pick<Board, 'title' | 'goal' | 'task' | 'groups'>>(`${dir}/meta.json`)
       const board: Board = {
         dir,
-        title: meta?.title ?? 'AgentFlood',
-        goal: meta?.goal,
-        task: meta?.task,
-        groups: meta?.groups,
+        isForeign: !runs.includes(dir),
+        ...cleanMeta(await json(`${dir}/meta.json`)),
         posts: [...cache.values()].sort((a, b) => a.n - b.n).slice(-600),
         members,
         tasks,
@@ -93,7 +96,7 @@ export const register: Register = on => {
       const now = JSON.stringify(board)
       // Writing only on change keeps the panel still between posts.
       if (now === shown) return
-      const isLive = board.posts.length > 0 && !board.posts.some(p => p.text.startsWith('@all CLOSE'))
+      const isLive = board.posts.length > 0 && !closed(board.posts)
       shown = now
       await update($, boardAtom, () => board)
       // Open by itself once for each run that is still going.
@@ -126,6 +129,44 @@ export const register: Register = on => {
 
     return next(e)
   })
+
+  // Remembers the boards this chat works with, and which agent is who on them.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    const to = ran.deny === undefined && ran.isError !== true ? boardCommand(e.command) : null
+    if (!to) return ran
+    const dir = absolute(to.dir, await $.session.cwd())
+    if (e.agentId && to.signer) signed.set(e.agentId, { dir, me: to.signer })
+    const runs = await read($, runsAtom)
+    // An agent's own posts do not bring an older run back to the front.
+    if (runs.includes(dir) && to.signer) return ran
+    // Nor does an agent that only looked at a board.
+    if (e.agentId && !['setup', 'monitor'].includes(to.verb)) return ran
+    await update($, runsAtom, all => [...all.filter(d => d !== dir), dir].slice(-20))
+    return ran
+  }).catch(($, e, next) => next(e))
+
+  // One owner for each file, held by the app and not only by the instructions.
+  on('tool.call', { tool: ['Edit', 'Write', 'NotebookEdit'] }, async ($, e, next) => {
+    const who = e.agentId ? signed.get(e.agentId) : undefined
+    if (!who || who.me === 'coordinator') return next(e)
+    const path = e.tool === 'NotebookEdit' ? e.notebook_path : e.file_path
+    const file = absolute(path, await $.session.cwd())
+    const no = forbidden(file, who.me, who.dir)
+    if (no) return { deny: `${path} ${no}` }
+    const members: Member[] = []
+    for (const f of (await $.fs.exists(`${who.dir}/members`)) ? await $.fs.list(`${who.dir}/members`) : []) {
+      if (!f.name.endsWith('.json')) continue
+      try {
+        const m = cleanMember(JSON.parse(await $.fs.read(`${who.dir}/members/${f.name}`)))
+        if (m) members.push(m)
+      } catch {
+        // Being replaced at this very moment. The others still count.
+      }
+    }
+    const owner = ownerOf(file, who.me, who.dir, members)
+    return owner ? { deny: `${path} belongs to ${owner}, so it was not changed. Ask on the board: "@${owner} please change ...", and carry on with your own files.` } : next(e)
+  }).catch(($, e, next) => next(e))
 
   // The short name for the skill. It starts once this command has ended, because a command cannot run another inside itself.
   on('command.run', { command: 'flood' }, async ($, e) => {
@@ -161,7 +202,9 @@ export const register: Register = on => {
   )
 
   on('command.run', { command: 'flood-panel' }, async ($, e) => {
-    pinned = e.args.trim().replace(/^"|"$/g, '')
+    const asked = e.args.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/\/+$/, '')
+    if (asked.startsWith('//')) return { text: 'That board is on another computer, so it was not opened.' }
+    pinned = asked || ((await read($, runsAtom)).length ? '' : await newest())
     shown = ''
     const seat = await $.ui.open({ id: PANE, title: 'AgentFlood' })
     // Say what the app answered, so a panel that never shows is not reported as open.
@@ -184,17 +227,18 @@ export const register: Register = on => {
       'Svg' in ui ? <ui.Svg source={source} alt={alt} width={width} height={height} /> : null
     const label = (name: string) => (name === 'coordinator' ? 'Coordinator' : name)
     const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text)
-    const tint = { Moving: '#3fb4f0', Waiting: '#e0bd45', Done: '#3fd6b4' }
+    const tint = { Moving: '#3fb4f0', Checking: '#7d93ff', Waiting: '#e0bd45', Done: '#3fd6b4' }
     const stateWord = { active: 'Working', waiting: 'Standing by', killed: 'Retired' }
     const stateTint = { active: tint.Moving, waiting: tint.Waiting, killed: '#888888' }
     // Filled cards, so the panel reads as blocks and not as a stack of outlines.
     const card = { flexDirection: 'column', backgroundColor: 'userMessageBackground', paddingX: 2, paddingY: 1 } as const
     const total = board.posts.length
     const upto = Math.min(view.at ?? total, total)
-    const isRunning = (t: Task) => !t.done && memberOf(board, t.owner).state === 'active'
+    const isRunning = (t: Task) => !t.done && !t.built && !t.parked && memberOf(board, t.owner).state === 'active'
+    const yours = board.tasks.filter(t => t.needsUser && t.parked && !t.done)
     const doneCount = board.tasks.filter(t => t.done).length
     const runningCount = board.tasks.filter(isRunning).length
-    const isClosed = board.posts.some(p => p.text.startsWith('@all CLOSE'))
+    const isClosed = closed(board.posts)
     const wide = Math.round(Math.min(1100, Math.max(240, (e.props.bodyColumns || 80) * 8 - 24)))
     const spent = Math.round((Date.parse(board.posts[total - 1]?.time ?? '') - Date.parse(board.posts[0]?.time ?? '')) / 1000) || 0
 
@@ -212,7 +256,7 @@ export const register: Register = on => {
     // Names stand out in their own color, as they do on the graph.
     const said = (text: string) =>
       text.split(/(@[\w-]+)/).map(part => {
-        const name = part.slice(1)
+        const name = part.slice(1).toLowerCase()
         return part.startsWith('@') && (name === 'all' || board.members.some(m => m.name === name))
           ? <Text bold color={name === 'all' ? tint.Waiting : color(name)}>{part}</Text>
           : part
@@ -254,20 +298,20 @@ export const register: Register = on => {
         return clip(said?.split('\n')[0] || memberOf(board, name).doing || '', 110)
       }
       const running = board.tasks.filter(isRunning)
-      const rank = { Moving: 0, Waiting: 1, Done: 2 }
+      const rank = { Moving: 0, Checking: 1, Waiting: 2, Done: 3 }
       const threads = [...new Set(board.tasks.map(t => t.group))]
         .map(group => {
           const tasks = board.tasks.filter(t => t.group === group)
           const now = tasks.find(isRunning)
-          const status: 'Moving' | 'Waiting' | 'Done' = tasks.every(t => t.done) ? 'Done' : now ? 'Moving' : 'Waiting'
+          const status: 'Moving' | 'Checking' | 'Waiting' | 'Done' = tasks.every(t => t.done) ? 'Done' : now ? 'Moving' : tasks.some(t => t.built && !t.done) ? 'Checking' : 'Waiting'
           return { group, tasks, now, status }
         })
         .sort((a, b) => rank[a.status] - rank[b.status])
       const openThreads = threads.filter(t => t.status !== 'Done').length
       const taskRow = (t: Task) => (
         <Text>
-          <Text color={t.done ? tint.Done : isRunning(t) ? tint.Moving : tint.Waiting}>{t.done ? '✓' : isRunning(t) ? '●' : '○'}</Text>{' '}
-          {t.title} <Text dimColor>@{t.owner}</Text>
+          <Text color={t.done ? tint.Done : t.parked ? '#e5675f' : t.built ? tint.Checking : isRunning(t) ? tint.Moving : tint.Waiting}>{t.done ? '✓' : t.parked ? '‖' : t.built ? '◐' : isRunning(t) ? '●' : '○'}</Text>{' '}
+          {t.title} <Text dimColor>{t.owner ? `@${t.owner}` : 'nobody yet'}{t.done ? '' : t.parked ? ` · set aside: ${clip(t.parked, 80)}` : t.built ? ' · being checked' : ''}</Text>
         </Text>
       )
       const toggle = (thread: string) => set({ thread: view.thread === thread ? '' : thread })
@@ -279,6 +323,20 @@ export const register: Register = on => {
             <Text bold size="heading">{clip(board.goal ?? board.title, 120)}</Text>
             <Text dimColor>{clip(board.task ?? (board.posts[0]?.text ?? '').replace(/^@all TASK: /, ''), 200)}</Text>
           </Box>
+
+          {yours.length > 0 ? (
+            <Box {...card} gap={1}>
+              <Text bold>
+                <Text color={tint.Waiting}>●</Text> Waiting on you <Text dimColor>{yours.length}</Text>
+              </Text>
+              {yours.slice(0, 8).map(t => (
+                <Box flexDirection="column">
+                  <Text bold>{t.title}</Text>
+                  <Text>{t.parked}</Text>
+                </Box>
+              ))}
+            </Box>
+          ) : null}
 
           {running.length > 0 ? (
             <Box {...card} gap={1}>
@@ -309,7 +367,7 @@ export const register: Register = on => {
               <Box flexDirection="row" gap={1} alignItems="center">
                 {draw(ring(doneCount, board.tasks.length), 'tasks done', 36, 36)}
                 <Text>
-                  <Text bold size="heading">{doneCount} of {board.tasks.length}</Text> tasks done
+                  <Text bold size="heading">{doneCount} of {board.tasks.length}</Text> tasks checked
                 </Text>
               </Box>
               <Button key="all-tasks" plain label={`${openThreads} thread${openThreads === 1 ? '' : 's'} open ${view.thread === '*' ? '⌄' : '›'}`} onPress={toggle('*')} />
@@ -331,7 +389,7 @@ export const register: Register = on => {
                     <Button key={`thread-${t.group}`} plain label={`${finished}/${t.tasks.length} ${view.thread === t.group ? '⌄' : '›'}`} onPress={toggle(t.group)} />
                   </Box>
                 </Box>
-                <Text dimColor>{clip(board.groups?.[t.group] ?? t.tasks.map(one => one.title).join(', '), 160)}</Text>
+                <Text dimColor>{clip((board.groups && Object.hasOwn(board.groups, t.group) ? board.groups[t.group] : undefined) ?? t.tasks.map(one => one.title).join(', '), 160)}</Text>
                 {t.now ? (
                   <Text>
                     <Text bold>Now</Text> <Text dimColor>{latest(t.now.owner)}</Text>
@@ -413,7 +471,7 @@ export const register: Register = on => {
                               <Text bold color={color(m.name)}>{label(m.name)}</Text>
                               {m.model ? <Text dimColor size="caption">  {m.model}</Text> : null}
                             </Text>
-                            <Text dimColor>{clip(m.doing || (m.name === 'coordinator' ? 'splits the work and routes it' : ''), 100)}</Text>
+                            <Text dimColor>{clip(m.busy || m.doing || (m.name === 'coordinator' ? 'splits the work and routes it' : ''), 100)}</Text>
                           </Box>
                         </Box>
                         <Box flexDirection="column" alignItems="flex-end">
@@ -483,11 +541,11 @@ export const register: Register = on => {
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Box flexDirection="row" justifyContent="space-between" gap={1}>
-            <Text bold size="title">{board.title}</Text>
+            <Text bold size="title">{board.title}{board.isForeign ? <Text dimColor size="caption">  from the folder, not this chat</Text> : null}</Text>
             {isClosed ? <Text dimColor>Finished</Text> : <Text bold color={tint.Done}>● Live</Text>}
           </Box>
           <Text dimColor>
-            {doneCount}/{board.tasks.length} tasks · {runningCount} running · {board.members.length} agents · {Math.floor(spent / 60)}m {spent % 60}s
+            {doneCount}/{board.tasks.length} checked · {runningCount} running · {board.members.length} agents · {Math.floor(spent / 60)}m {spent % 60}s
           </Text>
         </Box>
         {draw(strip(wide, doneCount, runningCount, board.tasks.length), 'progress', wide, 6)}

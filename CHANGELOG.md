@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.8.0
+
+Built on a detailed outside review.
+
+**Work you can trust**
+- A task is now "built" when its worker says so and "checked" only when a verifier passes it. A FAIL opens it again, and a run can't be closed with unchecked work unless it says so.
+- Each file has one owner. Overlapping plans are refused, and so are edits to a teammate's file. In a git project workers can have their own copies.
+- Every task names the test that proves it. After two failed checks it is set aside, and the rest goes on.
+- The verifier can change nothing in the project. It writes its own test scripts in a folder of its own.
+- An agent that was removed stays removed, and its files are free for the next one.
+- The coordinator runs the final tests itself, and risky work gets one more look from a fresh reviewer.
+- Agents sign with a key, so one can't post as another, and a line break can't fake a second message.
+- Files are saved before a run and each time they pass.
+
+**Lighter and longer**
+- Three workers and a verifier are the normal size; a bigger team needs a reason. Verifiers start only when there is something to check. Reading the board shows only what is new, and waits are short enough to keep the prompt cache.
+- Long runs: a fresh coordinator takes over for each batch, working from the board and a short handoff.
+- "Waiting on you" lists what only you can do. Heavy tests take turns. Agents can say they will be quiet for a while, and quiet work that saves files raises no alarm.
+- Agents can use your skills and connected tools when the job calls for it.
+- `/agentflood:board clean` deletes finished boards.
+
+**Page checker**
+- `--do steps.js` clicks and types through a page and reports what it finds.
+- Reports missing files, error pages and broken links, follows pages in folders, and lists every page it did not open.
+- Fewer false alarms: shortened headings, carousels, canvas pages, the ordinary word "undefined", local servers.
+- Blocks everything that isn't on your computer, and leaves no browser or temp folder behind.
+
+**Fixes**
+- `post` takes its options in any order and never drops one without saying so.
+- Looking at someone else's messages no longer marks them as read.
+- One damaged message no longer hides the ones after it, and a file that is locked for a moment no longer loses its details.
+- A bad plan is refused as a whole, with everything that is wrong with it.
+- `@verifier` no longer wakes `verifier-2`, and capitals don't matter.
+- Boards on other computers are refused, the panel shows only boards from your own chat, and the browser view needs the code in its address.
+
 ## 0.7.0
 
 - Safer with projects from other people: nothing in a board file is trusted, and the browser view runs only its own script.

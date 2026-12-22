@@ -24,7 +24,9 @@ jobs:
       - name: Board
         run: node --test tests/board.check.js
       - name: Page checker
-        run: node scripts/look.js tests/page.html shots
+        run: |
+          node --test tests/look.check.js
+          node scripts/look.js tests/page.html shots
       - name: Panel
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.354

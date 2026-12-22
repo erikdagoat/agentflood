@@ -15,7 +15,7 @@ const board = {
     { n: 1, from: 'coordinator', time: '2026-12-22T10:00:00Z', text: '@all TASK: build <things>' },
     { n: 2, from: 'worker-1', time: '2026-12-22T10:01:00Z', text: '@worker-2 [done] ready' },
   ],
-  members: names.map(name => ({ name, state: 'active' })),
+  members: names.map(name => ({ name, state: 'active', owns: [] })),
   tasks: names.slice(1).map((owner, i) => ({ id: `t${i}`, group: `g${i % 6}`, title: `task ${i}`, owner })),
 }
 
@@ -23,7 +23,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`every tab draws for a team of 21 on the ${surface}`, async ($, on) => {
     // Only the board is faked; the panel's own choices use real state, so presses redraw it.
     on('state.get', ($, e, next) =>
-      e.key === 'board' ? { value: { value: { shape: 'board-2', value: board }, version: 1 } } : next(e),
+      e.key === 'board' ? { value: { value: { shape: 'board-3', value: board }, version: 1 } } : next(e),
     )
 
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -49,7 +49,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
 test('the graph draws when the app gives no width', async ($, on) => {
   on('state.get', ($, e, next) =>
-    e.key === 'board' ? { value: { value: { shape: 'board-2', value: board }, version: 1 } } : next(e),
+    e.key === 'board' ? { value: { value: { shape: 'board-3', value: board }, version: 1 } } : next(e),
   )
   const { bodyColumns: _, ...props } = PANE.props
   const ui = await $.ui.mount({ ...PANE, props, surface: 'desktop' } as never)
