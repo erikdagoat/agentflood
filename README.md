@@ -181,4 +181,4 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 Inspired by the `/swarm` command in Google Antigravity. The critters are original art. This is an independent project, not affiliated with or endorsed by Anthropic or Google.
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). If you build on this, a link back to [this page](https://github.com/erikdagoat/claude-code-swarm) is appreciated.
