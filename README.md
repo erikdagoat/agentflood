@@ -159,15 +159,15 @@ Node.js 22 or newer, and Chrome or Edge.
 <details>
 <summary><b>Which systems does it run on?</b></summary>
 <br>
-It was built and tested on Windows 11. It has not been tested on macOS or Linux yet.
+Windows, macOS and Linux. The automatic tests run on all three. Full team runs have only been done on Windows 11 so far, so if something looks off on a Mac or Linux, please <a href="https://github.com/erikdagoat/agentflood/issues">open an issue</a>.
 </details>
 
 ## For developers
 
 ```
 claude --plugin-dir /path/to/agentflood    # try a local copy
-claude plugin test .                              # panel tests
-node --test tests/board.check.js                  # board tests
+claude plugin test .                       # panel tests
+node --test tests/board.check.js           # board tests
 ```
 
 | Folder | What is in it |

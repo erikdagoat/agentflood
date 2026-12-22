@@ -110,8 +110,8 @@ function inspect() {
         if (d.method === 'Network.requestWillBeSent' && /^(https?|wss?):/.test(p.request.url) && new URL(p.request.url).host !== own.host) problems.push(`calls the internet: ${p.request.url.slice(0, 120)}`);
         // The page may load what it likes, but not take the tab somewhere else.
         if (d.method === 'Fetch.requestPaused') {
-          const ok = p.frameId !== tab.id || local(new URL(p.request.url));
-          if (!ok) problems.push(`tries to leave for ${p.request.url.slice(0, 120)} (stopped)`);
+          const to = new URL(p.request.url), ok = local(to) || (p.frameId !== tab.id && to.protocol !== 'file:');
+          if (!ok) problems.push(`tries to open ${p.request.url.slice(0, 120)} (stopped)`);
           send(ok ? 'Fetch.continueRequest' : 'Fetch.failRequest', { requestId: p.requestId, ...(ok ? {} : { errorReason: 'BlockedByClient' }) }).catch(() => {});
         }
         if (d.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
@@ -149,7 +149,7 @@ function inspect() {
       const seen = await Promise.all(batch.flatMap((url, k) => SIZES.map(size => visit(url, size, i + k))));
       i += batch.length;
       for (const v of seen) {
-        for (const href of v.links) if (folder(href) === folder(start) && !pages.some(p => kind(p) === kind(href))) pages.push(href);
+        for (const href of v.links) if (folder(href) === folder(start) && local(new URL(href)) && !pages.some(p => kind(p) === kind(href))) pages.push(href);
         bad += v.problems.length;
         console.log(`${v.problems.length ? 'LOOK' : 'ok  '} ${v.size.padEnd(7)} ${v.url.slice(start.split('#')[0].length) || '(first page)'} -> ${path.resolve(v.file)}`);
         v.problems.slice(0, 8).forEach(p => console.log(`       ${p}`));

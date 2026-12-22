@@ -53,6 +53,7 @@ function posts(dir, since = 0) {
 function post(dir, from, text, channel) {
   let n = (numbers(dir).pop() || 0) + 1;
   for (;;) {
+    if (n > 999999) throw new Error('This board is full. Open a new one.');
     try {
       // 'wx' fails if the number is taken, so two agents never overwrite each other.
       fs.writeFileSync(postFile(dir, n), JSON.stringify({ n, from: cleanName(from), time: new Date().toISOString(), text, channel: cleanName(channel) || undefined }), { flag: 'wx' });

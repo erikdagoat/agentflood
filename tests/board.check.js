@@ -194,5 +194,10 @@ test('the page checker stops a page that leaves for another site', async t => {
   t.after(() => { site.close(); fs.rmSync(out, { recursive: true, force: true }); });
   const r = await look([`http://127.0.0.1:${site.address().port}/`, out]);
   if (/No Chrome|needs Node/.test(r.out)) return t.skip('no browser here');
-  assert.match(r.out, /tries to leave for http:\/\/agentflood\.invalid\/away \(stopped\)/);
+  fs.writeFileSync(path.join(out, 'secret.txt'), 'KEY=hunter2');
+  fs.writeFileSync(path.join(out, 'index.html'), '<h1>A page</h1><a href="secret.txt">file</a><iframe src="secret.txt"></iframe>');
+  const framed = await look([path.join(out, 'index.html'), out]);
+  assert.match(framed.out, /tries to open file:.*secret\.txt \(stopped\)/);
+  assert.match(framed.out, /1 pages at 2 sizes/);
+  assert.match(r.out, /tries to open http:\/\/agentflood\.invalid\/away \(stopped\)/);
 });
