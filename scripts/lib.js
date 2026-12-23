@@ -121,9 +121,9 @@ function change(f, fields) {
     let old = null;
     try { old = isLink(f) ? null : parse(insist(() => fs.readFileSync(f, 'utf8'), 1500)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     const made = typeof fields === 'function' ? fields(old || {}) : fields;
-    if (made) writeNew(next, JSON.stringify({ ...old, ...made }));
+    if (made) insist(() => writeNew(next, JSON.stringify({ ...old, ...made })));
     else return false;
-    insist(() => fs.renameSync(next, f));
+    insist(() => fs.renameSync(next, f), 1500);
     return true;
   } finally {
     insist(() => fs.rmSync(lock, { force: true }));
@@ -148,6 +148,11 @@ function newKey(dir, name) {
 const hasKey = (dir, name, key) => { const m = readJson(path.join(dir, 'members', cleanName(name) + '.json')); return !!m && !!key && m.key === print(key); };
 
 const member = (dir, name) => safeMember(readJson(path.join(dir, 'members', cleanName(name) + '.json')));
+// For whoever decides by it whether somebody is on the team at all: a file that is only locked is waited for, not taken for missing.
+function memberForSure(dir, name) {
+  const f = path.join(dir, 'members', cleanName(name) + '.json');
+  try { return isLink(f) ? null : safeMember(parse(insist(() => fs.readFileSync(f, 'utf8'), 1500))); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+}
 
 // Tasks are what the Tanks graph counts: one file each, grouped by "group".
 function setTask(dir, id, fields) {
@@ -252,6 +257,6 @@ function save(dir, label, owns, root = projectOf(dir)) {
 }
 
 module.exports = {
-  checkBoard, writeNew, readJson, isRemote, inside, visible, callsChannel, setTask, tasks, taskExists, member, fs, path, postsDir, posts, post, numbers, setMember, members, change, title,
+  checkBoard, writeNew, readJson, isRemote, inside, visible, callsChannel, setTask, tasks, taskExists, member, memberForSure, fs, path, postsDir, posts, post, numbers, setMember, members, change, title,
   mentions, cleanName, str, newKey, hasKey, isVerifier, isAttacker, verdict, isBlocked, isClosed, ownPath, clash, projectOf, ownedFiles, save,
 };

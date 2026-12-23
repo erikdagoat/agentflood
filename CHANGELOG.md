@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2
+
+- An agent whose file was locked for a moment, as happens on Windows, was taken for a new one and got a new key, so its old key stopped working. The board now waits for the file.
+- On a slow computer the page checker could open the next step before the browser had stored what the last one saved.
+
 ## 0.8.1
 
 From looking back at two real jobs of 6 and 7 hours.

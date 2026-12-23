@@ -120,6 +120,8 @@ async function cleanUp() {
   }
 }
 
+const STORED = 'JSON.stringify(Object.entries(localStorage).sort())';
+
 (async () => {
   await cleanUp().catch(() => {});
   fs.mkdirSync(out, { recursive: true });
@@ -146,6 +148,7 @@ async function cleanUp() {
     if (!port) throw new Error(child.exitCode === null ? 'the browser did not get going within 40 seconds' : `the browser stopped at once (code ${child.exitCode})`);
     const own = new URL(start);
     // One page at one size, in a tab of its own.
+    let kept;
     const visit = async (url, [width, height, size], n, act) => {
       const tab = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
       const ws = new WebSocket(tab.webSocketDebuggerUrl);
@@ -182,8 +185,19 @@ async function cleanUp() {
         await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
         await send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => {});
         await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-        await send('Page.navigate', { url });
-        for (let i = 0; i < 50 && (await run('location.href+document.readyState').catch(() => '')) !== `${await run('location.href')}complete`; i++) await sleep(100);
+        const open = async to => {
+          await send('Page.navigate', { url: to });
+          for (let i = 0; i < 50 && (await run('location.href+document.readyState').catch(() => '')) !== `${await run('location.href')}complete`; i++) await sleep(100);
+        };
+        // What the steps before this left in storage takes a moment to reach a new tab. It is waited for with the page's own scripts off.
+        if (act && kept) {
+          await send('Emulation.setScriptExecutionDisabled', { value: true });
+          await open(url.replace(/[?#].*|$/, '?agentflood'));
+          for (let i = 0; i < 50 && (await run(STORED).catch(() => kept)) !== kept; i++) await sleep(100);
+          await send('Emulation.setScriptExecutionDisabled', { value: false });
+          problems.length = 0;
+        }
+        await open(url);
         await sleep(600);
         const at = await run('location.href');
         if (!/^chrome-error:/.test(at) && !local(new URL(at))) throw new Error('it left for a page that may not be opened');
@@ -192,6 +206,7 @@ async function cleanUp() {
           if (answer.exceptionDetails) problems.push(`the steps stopped: ${(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text).split('\n').slice(0, 2).join(' ')}`);
           else console.log(`${path.basename(act)} -> ${JSON.stringify(answer.result.value) ?? '(returned nothing)'}`);
           await sleep(300);
+          kept = await run(STORED).catch(() => undefined);
         }
         const page = await run(`(${inspect})()`) || { found: ['the page could not be read'], notes: [] };
         problems.push(...page.found);

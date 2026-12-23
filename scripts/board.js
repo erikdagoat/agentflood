@@ -423,7 +423,7 @@ function member() {
     return L.setMember(dir, me, { state: words[1], arrived: true, busyUntil: 0 });
   }
   if (me !== 'coordinator') stop('Only the coordinator changes other members. Nothing was done.');
-  const [, name, state, model, ...doing] = words, who = L.cleanName(name), before = L.member(dir, name);
+  const [, name, state, model, ...doing] = words, who = L.cleanName(name), before = L.memberForSure(dir, name);
   if (!who || who !== String(name).toLowerCase() || !STATES.includes(state)) usage();
   if (RESERVED.includes(who)) stop(`The name ${who} is taken by the board.`);
   if (nameFault(who)) stop(`The name ${who} ${nameFault(who)}.`);

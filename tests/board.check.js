@@ -290,10 +290,13 @@ it('a member file that is locked for a moment keeps its details', { skip: proces
   const f = file('members', 'maker');
   const lock = spawn('powershell', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${f}','Open','Read','None'); 'held'; Start-Sleep -Milliseconds 1500; $s.Close()`]);
   await new Promise(ok => lock.stdout.once('data', ok));
-  assert.equal((await go('member', as.coordinator, 'maker', 'waiting')).code, 0);
+  const r = await go('member', as.coordinator, 'maker', 'waiting');
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /Sign in with/, 'it was taken for somebody new');
   assert.equal(json('members', 'maker').model, 'opus');
   assert.equal(json('members', 'maker').state, 'waiting');
   assert.ok(json('members', 'maker').key);
+  assert.equal((await go('post', as.maker, 'my key still works')).code, 0);
 });
 
 it('a team of 20 in two channels: everybody gets their own call, and all finish at once', async t => {
