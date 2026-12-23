@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { absolute, boardCommand, ownerOf } from './clean'
+import { absolute, boardCommand, forbidden, ownerOf } from './clean'
 
 const PANE = {
   plugin: 'agentflood',
@@ -23,6 +23,10 @@ const world = (on: On, files: Record<string, string>) => {
   on('ui.open', (_, e) => {
     opened.push(e.id)
     return { value: { isPlaced: true } }
+  })
+  on('fs.write', (_, e) => {
+    files[slashed(e.path)] = String((e as { text?: unknown }).text ?? 'x')
+    return { value: {} } as never
   })
   on('fs.exists', (_, e) => ({ value: Object.keys(files).some(f => f === slashed(e.path) || f.startsWith(`${slashed(e.path)}/`)) }))
   on('fs.read', (_, e) => {
@@ -93,6 +97,20 @@ test('the board of this chat shows, whatever is wrong in its files', async ($, o
   await ui.unmount()
 })
 
+test('an agent at work leaves a sign of life, and only on a board that has a place for it', async ($, on) => {
+  const [dir, old] = ['/work/.agentflood/mine', '/work/.agentflood/old']
+  const files: Record<string, string> = { [`${dir}/beat/other`]: '1', [`${old}/meta.json`]: '{}' }
+  world(on, files)
+  await $.session.start(start)
+  for (const [agentId, at] of [['agent-1', dir], ['agent-2', old]]) {
+    await $.tool.call({ tool: 'Bash', agentId, command: `${board} read "${at}" --as store:0123456789ab` } as never)
+    await $.tool.call({ tool: 'Bash', agentId, command: 'npm test' } as never)
+  }
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  expect(files[`${dir}/beat/store`]).toMatch(/^\d+$/)
+  expect(Object.keys(files).length).toBe(3)
+})
+
 test('an agent cannot edit the file of a teammate, and can edit its own', async ($, on) => {
   const dir = '/work/.agentflood/mine'
   world(on, {
@@ -118,6 +136,9 @@ test('an agent cannot edit the file of a teammate, and can edit its own', async 
   expect(ownerOf(`${shared}/b.js`, 'b', dir, team)).toBe(null)
   expect(ownerOf(`${shared}/a.js`, 'b', dir, team)).toBe('a')
   expect(ownerOf(`${shared}/new.js`, 'a', dir, team)).toBe(null)
+  // An attacker changes nothing either.
+  expect(forbidden('/work/a.js', 'attacker-user', dir)).toMatch(/an attacker/)
+  expect(forbidden(`${dir}/checks-attacker-user/a.js`, 'attacker-user', dir)).toBe(null)
   // Nobody writes the board's files by hand, and a verifier writes only its own test scripts.
   expect(await edit(`${dir}/members/store.json`, 'agent-1')).toMatch(/part of the board/)
   await $.tool.call({ tool: 'Bash', agentId: 'agent-2', command: `${board} read "${dir}" --as verifier:0123456789ab` } as never)

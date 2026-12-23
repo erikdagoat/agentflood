@@ -4,6 +4,7 @@
 //   board.js post     <dir> <me> "<message>" | -               - reads the message from stdin. Options, in any order:
 //                       --done t1,t2   finished (from a worker: built; from a verifier: checked)
 //                       --fail t1      failed its check, so it is open again (verifier)
+//                       --report       this is all I found (attacker)
 //                       --busy 10      quiet for about 10 minutes, not hung
 //                       --wait         then sleep until somebody calls me       --channel name
 //   board.js read     <dir> [--as <me>] [--all] [--since N] [--for name]        with --as: only what is new to me
@@ -15,8 +16,9 @@
 //   board.js task     <dir> <me> add <id> <owner or -> <group> "<title>" --check "<what proves it>"
 //   board.js task     <dir> <me> give <id> <owner> | park <id> "<why>" [--user] | drop <id> "<why>"
 //   board.js member   <dir> <me> <name> <active|waiting|killed> [model] [what it does] [--owns a,b] [--folder path] [--checks x,y] [--key]
+//   board.js reopen   <dir> <me> "<what the user asks now>"     more work on a closed board, with a fresh team
 //   board.js handoff  <dir> <me> "<text>" | -                  ends this coordinator's batch
-//   board.js close    <dir> <me> --ran "<what I ran myself>: <result>" [--unfinished "<why>"]
+//   board.js close    <dir> <me> --ran "<what I ran myself>: <result>" [--unfinished "<why>"] [--no-attack "<why>"]
 //   board.js takeover <dir>                                    a new coordinator key, once the old one has gone quiet
 //   board.js clean    <project>/.agentflood [--days N]         deletes closed boards
 const L = require('./lib');
@@ -24,7 +26,18 @@ const { fs, path } = L;
 
 const [cmd, dir, ...rest] = process.argv.slice(2);
 const stop = why => { console.error(why); process.exit(1); };
-const usage = () => stop('usage: board.js setup|post|read|wait|turn|status|monitor|task|member|handoff|close|takeover|clean <dir> ...');
+// For one command, its own lines from the top of this file.
+const usage = () => {
+  const lines = fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 26), own = [];
+  let mine = false;
+  for (const l of lines) {
+    if (/^\/\/   board\.js /.test(l)) mine = l.split(/\s+/)[2] === cmd;
+    else if (!/^\/\/ {10}/.test(l)) mine = false;
+    if (mine) own.push(l.slice(3));
+  }
+  stop(own.length ? `usage:\n${own.join('\n')}` : LIST);
+};
+const LIST = 'usage: board.js setup|post|read|wait|turn|status|monitor|task|member|handoff|reopen|close|takeover|clean <dir> ...   (one of these alone shows its options)';
 if (!cmd || !dir) usage();
 const MINUTE = 60000, now = () => new Date().toISOString();
 
@@ -88,15 +101,38 @@ function message(words, key) {
 }
 
 // A working folder, given as a full path or from the project. Null if it is outside the project.
+// The project folder itself is no separate copy, so it counts as none.
 const folderOf = p => {
   if (typeof p !== 'string' || !p.trim() || L.isRemote(p)) return null;
   const full = path.resolve(L.projectOf(dir), p);
-  return L.inside(L.projectOf(dir), full) && full !== L.projectOf(dir) ? full : null;
+  return !L.inside(L.projectOf(dir), full) ? null : path.relative(L.projectOf(dir), full) ? full : undefined;
 };
 const nameFault = name => (!/^[a-z0-9]/.test(name) ? 'must start with a letter or digit' : '');
 
 const turnFile = path.join(dir, 'turn.json');
 const endTurn = me => { if (fs.existsSync(turnFile)) L.change(turnFile, t => (t.who === me ? { who: '', until: 0 } : null)); };
+
+// How long this team has been at work. An agent's memory fills up, and every step then costs more and is worth less, so a team
+// takes no new work after two hours. Boards from before 0.8.1 have no shift file and no such limit.
+const shiftFile = path.join(dir, 'shift.json'), SHIFT = 120 * MINUTE;
+const shift = () => { const s = L.readJson(shiftFile); return s && { since: Number(s.since) || 0, told: Number(s.told) || 0, round: Number(s.round) || 0, attacked: Number(s.attacked) || 0 }; };
+const shiftAge = () => { const s = shift(); return s?.since ? Date.now() - s.since : 0; };
+const hours = ms => `${Math.floor(ms / (60 * MINUTE))} h ${Math.floor(ms / MINUTE) % 60} min`;
+const GUIDE = path.join(__dirname, '..', 'skills', 'flood', 'long.md').replace(/\\/g, '/');
+const overtime = () => `This team has been at work for ${hours(shiftAge())}, and its agents' memories are full. It takes no new work. If only checks and small fixes are left, finish them and close. ` +
+  `Otherwise let what is nearly done finish and run: handoff "<board>" coordinator:<key> -   Then a fresh team goes on (${GUIDE}, "Each batch"). Work for later can be added now with - as its owner.`;
+const freshTeam = () => { for (const m of L.members(dir)) if (!RESERVED.includes(m.name)) L.setMember(dir, m.name, { state: 'killed' }); if (fs.existsSync(turnFile)) L.change(turnFile, () => ({ who: '', until: 0 })); };
+
+// A big or risky job is not closed before somebody new has tried to break it. Says why it is due, or nothing.
+function attackDue() {
+  const s = shift();
+  if (!s) return '';
+  const base = Math.max(s.round, s.attacked), done = L.tasks(dir).filter(t => t.done && !t.hit && Date.parse(t.done) > base && !L.isVerifier(t.owner));
+  if (done.length >= 8) return `${done.length} tasks were finished`;
+  if (s.attacked) return '';
+  if (L.posts(dir).some(p => p.from === 'coordinator' && /^HANDOFF /.test(p.text) && Date.parse(p.time) > s.round)) return 'the job took more than one team';
+  return L.readJson(path.join(dir, 'meta.json'))?.risky ? 'the plan calls it risky' : '';
+}
 
 function clean(root, days) {
   const gone = [];
@@ -123,6 +159,7 @@ function faults(plan) {
     const name = L.cleanName(m?.name);
     if (!name || name !== String(m.name).toLowerCase()) { bad.push(`member name ${JSON.stringify(m?.name)}: use only letters a-z, digits, - and _`); continue; }
     if (nameFault(name)) bad.push(`member name ${name} ${nameFault(name)}`);
+    if (L.isAttacker(name)) bad.push(`${name} comes when everything is checked. Leave it out of the plan and add it then`);
     if (RESERVED.includes(name)) bad.push(`the name ${name} is taken by the board`);
     if (seen.has(name)) bad.push(`two members are called ${name} (capitals do not count)`);
     seen.add(name);
@@ -130,7 +167,7 @@ function faults(plan) {
     if (m.owns !== undefined && !Array.isArray(m.owns)) bad.push(`"owns" of ${name} must be a list`);
     else bad.push(...claim(name, m.owns || [], owned));
     if (m.checks !== undefined && !Array.isArray(m.checks)) bad.push(`"checks" of ${name} must be a list of names`);
-    if (m.folder !== undefined && !folderOf(m.folder)) bad.push(`"folder" of ${name} must be a path inside the project`);
+    if (m.folder !== undefined && folderOf(m.folder) === null) bad.push(`"folder" of ${name} must be a path inside the project`);
   }
   const checkers = [...seen].filter(L.isVerifier), workers = [...seen].filter(n => !L.isVerifier(n));
   if (members.length && !checkers.length) bad.push('nobody checks the work: add a member called verifier');
@@ -179,7 +216,10 @@ function setup() {
   const old = clean(path.dirname(path.resolve(dir)), 30);
   fs.mkdirSync(L.postsDir(dir), { recursive: true });
   // What the overview shows on its goal card and under each thread.
-  L.writeNew(path.join(dir, 'meta.json'), JSON.stringify({ title: plan.title, goal: plan.goal, task: plan.task, groups: plan.groups }));
+  L.writeNew(path.join(dir, 'meta.json'), JSON.stringify({ title: plan.title, goal: plan.goal, task: plan.task, groups: plan.groups, risky: plan.risky ? true : undefined }));
+  L.writeNew(shiftFile, JSON.stringify({ since: Date.now(), round: 0, attacked: 0 }));
+  // The app leaves a sign of life here for each agent, so quiet work is not taken for a hang.
+  fs.mkdirSync(path.join(dir, 'beat'), { recursive: true });
   // Keeps boards out of the project's git history.
   L.writeNew(path.join(dir, '.gitignore'), '*\n');
   L.setMember(dir, 'coordinator', { state: 'active' });
@@ -190,7 +230,7 @@ function setup() {
     // A verifier starts when there is something to check, so until then it counts as standing by.
     L.setMember(dir, m.name, {
       state: L.isVerifier(m.name) ? 'waiting' : 'active', doing: m.doing, model: m.model, channel: m.channel, owns: (m.owns || []).map(L.ownPath),
-      checks: m.checks?.map(L.cleanName), root: m.folder ? folderOf(m.folder) : undefined,
+      checks: m.checks?.map(L.cleanName), root: m.folder ? folderOf(m.folder) || undefined : undefined,
     });
     keys.push(L.newKey(dir, m.name));
     L.post(dir, 'coordinator', '@' + L.cleanName(m.name) + ' ' + m.brief);
@@ -207,15 +247,17 @@ function setup() {
 
 function post() {
   // `--from me` and `--as me` are easy slips for the plain name.
-  const { f, words } = options(rest, ['wait'], ['done', 'fail', 'busy', 'channel', 'from', 'as']);
+  const { f, words } = options(rest, ['wait', 'report'], ['done', 'fail', 'busy', 'channel', 'from', 'as']);
   const { me, key } = signIn(f.from || f.as || words.shift());
-  const text = message(words, key), all = L.tasks(dir), checker = L.isVerifier(me), verdict = L.verdict(text);
+  const text = message(words, key), all = L.tasks(dir), checker = L.isVerifier(me), attacker = L.isAttacker(me), verdict = L.verdict(text);
   const no = why => stop('Not posted. ' + why);
   if (/^@all (CLOSE|REOPEN)\b/i.test(text)) no('Only the close command closes a board.');
   const find = list => items(list).map(id => all.find(t => t.id === L.cleanName(id)) || no(`There is no task ${id}. Your own: ${all.filter(t => t.owner === me).map(t => t.id).join(', ') || 'none'}.`));
   let done = find(f.done), failed = find(f.fail);
 
-  if (failed.length && !checker && me !== 'coordinator') no('Only a verifier can fail a task.');
+  if (failed.length && !checker && !attacker && me !== 'coordinator') no('Only a verifier can fail a task.');
+  if (f.report && !attacker) no('--report is for attackers.');
+  if (attacker && verdict === 'FAIL' && !failed.length) no('Say which task the fault is in, with --fail. If it fits none, leave out FAIL and describe it to @coordinator.');
   if (!checker) {
     const other = done.find(t => t.owner !== me);
     if (other) no(`${other.id} belongs to ${other.owner}. Mark only your own tasks.`);
@@ -259,12 +301,17 @@ function post() {
   // The files as they were when they passed: the way back if later work breaks them.
   if (checker) for (const m of L.members(dir)) if (m.owns.length && done.some(t => t.owner === m.name)) L.save(dir, m.name, m.owns, m.root && fs.existsSync(m.root) ? m.root : undefined);
   for (const t of failed) {
+    if (attacker) { L.setTask(dir, t.id, { built: undefined, done: undefined, hit: true }); continue; } // found late, so it does not count as a second failure
     if (!t.built && !t.done) continue; // already open, so this is one more fault in the same round
     const fails = t.fails + 1, over = fails >= 2;
     L.setTask(dir, t.id, { built: undefined, done: undefined, fails, ...(over && { parked: `failed ${fails} checks, last in #${n}` }) });
     if (!over) continue;
     L.post(dir, 'monitor', `@coordinator @${t.owner} ${t.id} failed its second check (see #${n}) and is set aside. ${t.owner}: leave it. The rest goes on.`);
     console.log(`${t.id} failed twice, so it is set aside and the coordinator decides. Go on with the rest.`);
+  }
+  if (f.report) {
+    L.setMember(dir, me, { reported: Date.now() });
+    if (shift()) L.change(shiftFile, { attacked: Date.now() });
   }
   if (done.length || f.wait) endTurn(me);
   if (f.wait) wait(me, {});
@@ -318,6 +365,8 @@ function turn(me, minutes) {
   tick();
 }
 
+const AFTER = 'If the user asks for more: a small thing, do it yourself. For more than that: reopen "<board>" coordinator:<key> "<what the user asks now>", and then add tasks and fresh agents, so that it stays on this board. (A new chat gets its own key with: takeover "<board>")';
+
 function status() {
   const all = L.posts(dir), tasks = L.tasks(dir), of = test => tasks.filter(test);
   const line = t => `  ${t.id} (${t.owner || 'nobody yet'}) ${t.title}${t.check ? ` | proof: ${t.check}` : ''}${t.fails ? ` | failed ${t.fails}x` : ''}${t.parked ? ` | ${t.parked}` : ''}`;
@@ -331,7 +380,11 @@ function status() {
   console.log('Team: ' + (L.members(dir).filter(m => !RESERVED.includes(m.name) && m.state !== 'killed').map(m => `${m.name} ${m.state}${m.owns.length ? ` (owns ${m.owns.join(', ')})` : ''}`).join('; ') || 'nobody'));
   const last = all.filter(p => p.from === 'coordinator' && /^HANDOFF /.test(p.text)).pop();
   if (last) print(last);
+  if (L.isClosed(all)) { if (shift()) console.log(AFTER); } else if (shiftAge() > SHIFT) console.log(overtime());
+  else if (shiftAge()) console.log(`This team has been at work for ${hours(shiftAge())}. After 2 h it takes no new work.`);
 }
+
+const mayStart = () => { if (shift() && L.isClosed(L.posts(dir))) stop('Nothing was done: this board is closed. ' + AFTER); };
 
 function task() {
   const { f, words } = options(rest, ['user'], ['check']);
@@ -339,6 +392,10 @@ function task() {
   asCoordinator(as);
   const t = L.tasks(dir).find(t => t.id === L.cleanName(id)), known = n => L.member(dir, n) && !RESERVED.includes(L.cleanName(n)) || stop(`There is no ${n} on this team. Nothing was done.`);
   const why = [who, group, ...title].filter(Boolean).join(' ');
+  if (['add', 'give'].includes(what)) {
+    mayStart();
+    if ((what === 'give' || who !== '-') && shiftAge() > SHIFT) stop('Nothing was done. ' + overtime());
+  }
   if (what === 'add') {
     if (!title.length || !L.cleanName(id)) usage();
     if (L.taskExists(dir, id)) stop(`There already is a task ${id}. Nothing was done.`);
@@ -374,7 +431,7 @@ function member() {
   const fields = { state, acted: Date.now() };
   if (f.folder) {
     fields.root = folderOf(f.folder);
-    if (!fields.root) stop('Nothing was done: the folder must be inside the project.');
+    if (fields.root === null) stop('Nothing was done: the folder must be inside the project.');
   }
   if (f.owns) {
     const owned = L.members(dir).filter(m => m.name !== who && m.state !== 'killed').flatMap(m => m.owns.map(p => ({ name: m.name, p })));
@@ -387,6 +444,16 @@ function member() {
   if (model && model !== '-') fields.model = model;
   if (doing.length) fields.doing = doing.join(' ');
   const fresh = state !== 'killed' && (!before || before.state === 'killed');
+  if (fresh) {
+    mayStart();
+    // The board knows a verifier by its name. Under another one its verdicts would be refused at the very end.
+    if (!L.isVerifier(who) && (f.checks || /^(check|review|test-?er|qa|audit|inspect|verif)/.test(who))) stop(`Nothing was done. If ${who} checks the work of others, its name must start with "verifier", such as verifier-b. If it builds something, name it for that.`);
+    const attacker = L.isAttacker(who), open = L.tasks(dir).filter(t => !t.done && !t.parked && !L.isVerifier(t.owner));
+    if (attacker && open.length && !L.members(dir).some(m => L.isAttacker(m.name) && m.state !== 'killed')) stop(`Nothing was done: attackers come when all is checked. Still open: ${open.map(t => t.id).join(', ')}.`);
+    if (!attacker && !L.isVerifier(who) && shiftAge() > SHIFT) stop('Nothing was done. ' + overtime());
+    if (shift()?.since === 0) L.change(shiftFile, { since: Date.now(), told: 0 });
+    fields.reported = 0;
+  }
   if (fresh) Object.assign(fields, { arrived: false, waiter: 0, heard: 0, read: L.numbers(dir).pop() || 0 });
   L.setMember(dir, who, fields);
   if (fresh || f.key) console.log('Sign in with: ' + L.newKey(dir, who));
@@ -401,31 +468,52 @@ function handoff() {
   const count = L.posts(dir).filter(p => p.from === 'coordinator' && /^HANDOFF /.test(p.text)).length + 1;
   const n = L.post(dir, 'coordinator', `HANDOFF ${count}: ${text}`);
   // The next batch starts with fresh agents.
-  for (const m of L.members(dir)) if (!RESERVED.includes(m.name)) L.setMember(dir, m.name, { state: 'killed' });
+  freshTeam();
+  if (shift()) L.change(shiftFile, { since: 0, told: 0 });
   L.setMember(dir, 'coordinator', { state: 'waiting', read: n });
-  if (fs.existsSync(turnFile)) L.change(turnFile, () => ({ who: '', until: 0 }));
-  console.log(`posted #${n}. This batch is over: finish now, with one line on where the job stands.`);
+  console.log(`posted #${n}. This batch is over, and its agents are off the team: stop any that still run.\n` +
+    `- You were started as agentflood:coordinator: finish now, with one line on where the job stands.\n` +
+    `- You are the user's own chat: you are the manager from here on. Read ${GUIDE} and go on at "Each batch": run the tests, save the work, and start one fresh agentflood:coordinator with your key. Do not brief workers yourself again.`);
+}
+
+function reopen() {
+  const key = asCoordinator(rest[0]), text = message(rest.slice(1), key);
+  if (!L.isClosed(L.posts(dir))) stop('This board is still open: add the new work with task add.');
+  const n = L.post(dir, 'coordinator', `@all REOPEN: ${text}`);
+  freshTeam();
+  L.setMember(dir, 'coordinator', { state: 'active', read: n });
+  if (shift()) L.change(shiftFile, { since: 0, told: 0, round: Date.now(), attacked: 0 });
+  console.log(`posted #${n}. The old agents are off the team, because their memories are full of finished work. Add tasks with - as owner, then new agents under new names (member ... active), one of them a verifier with a name such as verifier-b (waiting, until there is something to check), and give them the tasks. Then start the monitor.`);
 }
 
 function close() {
-  const { f, words } = options(rest, [], ['ran', 'unfinished']);
+  const { f, words } = options(rest, [], ['ran', 'unfinished', 'no-attack']);
   asCoordinator(words[0]);
   const tasks = L.tasks(dir), open = tasks.filter(t => !t.done && !t.parked), aside = tasks.filter(t => !t.done && t.parked);
   const dropped = L.tasks(dir, true);
   const list = l => l.map(t => `${t.id} (${t.owner || 'nobody'}) ${t.title}: ${t.dropped ? 'dropped, ' + t.dropped : t.parked || (t.built ? 'built, never checked' : 'not built')}`).join('\n- ');
   if (open.length && !f.unfinished) stop(`Not closed. No verifier has passed these:\n- ${list(open)}\nHave them checked, or set them aside with: task park. If the job has to end like this, add --unfinished "<why>".`);
   if (!tasks.some(t => t.done) && !f.unfinished) stop('Not closed. Nothing on this board was ever checked. Say why with --unfinished "<why>".');
+  const silent = L.members(dir).filter(m => L.isAttacker(m.name) && m.state !== 'killed' && !m.reported).map(m => m.name);
+  if (silent.length && !f.unfinished) stop(`Not closed. ${silent.join(', ')} has not reported yet. Wait for it, or set it killed.`);
+  const due = f['no-attack'] || f.unfinished ? '' : attackDue();
+  if (due) stop(`Not closed. ${due[0].toUpperCase() + due.slice(1)}, so somebody new has to try to break the result first: whoever built or checked it no longer sees what is missing. ` +
+    'Add 2 or 3 fresh attackers, each with another angle: member "<board>" coordinator:<key> attacker-<angle> active <model> "<angle>", and start them as agentflood:attacker. ' +
+    'What they find opens the tasks again. If the user does not want this, close with --no-attack "<why>".');
   if (!f.ran) stop('Not closed. Run the final checks yourself now, whatever the agents said, then close with --ran "<command>: <result>". If you cannot run them, say so there and why.');
   const left = [...open, ...aside, ...dropped];
-  const n = L.post(dir, 'coordinator', `@all CLOSE. The coordinator ran: ${f.ran}${left.length ? `\nNot finished: ${left.map(t => t.id).join(', ')}${f.unfinished ? ` (${f.unfinished})` : ''}` : ''}`);
+  const n = L.post(dir, 'coordinator', `@all CLOSE. The coordinator ran: ${f.ran}${left.length ? `\nNot finished: ${left.map(t => t.id).join(', ')}${f.unfinished ? ` (${f.unfinished})` : ''}` : ''}${f['no-attack'] ? `\nNobody new tried to break it: ${f['no-attack']}` : ''}`);
   for (const m of L.members(dir)) if (m.state !== 'killed') L.setMember(dir, m.name, { state: 'waiting' });
   console.log(`posted #${n}\n${left.length ? 'Tell the user about these, near the top of your report:\n- ' + list(left) : 'All tasks are checked.'}`);
+  if (f['no-attack']) console.log('Tell the user as well that nobody new tried to break it, and why.');
+  if (shift()) console.log(AFTER);
 }
 
 function takeover() {
   const all = L.posts(dir), last = all.filter(p => p.from === 'coordinator').pop();
   const watched = (L.member(dir, 'monitor')?.waitUntil || 0) > Date.now(), since = last ? Date.now() - Date.parse(last.time) : Infinity;
-  if (watched || since < 10 * MINUTE) stop('The coordinator is still at work: its monitor is running, or it posted in the last 10 minutes. Nothing was done.');
+  // A closed board has nobody at work, so a new chat can go on with it at once.
+  if (!L.isClosed(all) && (watched || since < 10 * MINUTE)) stop('The coordinator is still at work: its monitor is running, or it posted in the last 10 minutes. Nothing was done.');
   const id = L.newKey(dir, 'coordinator');
   L.post(dir, 'coordinator', '@all The coordinator lost its key and has a new one.');
   console.log('Sign in with: ' + id);
@@ -434,9 +522,9 @@ function takeover() {
 // Stays quiet while the team moves, and ends with the reason as soon as the coordinator is needed. That is what wakes it: posts do not.
 function monitor() {
   const { f } = options(rest, ['manager'], ['quiet', 'stuck', 'held', 'arrive', 'progress', 'batch']);
-  const quiet = seconds(f.quiet, 180), stuck = seconds(f.stuck, 900), held = seconds(f.held, 600), arrive = seconds(f.arrive, 180), progress = seconds(f.progress, 2700);
+  const quiet = seconds(f.quiet, 180), stuck = seconds(f.stuck, 900), held = seconds(f.held, 900), arrive = seconds(f.arrive, 180), progress = seconds(f.progress, 2700);
   const batch = Number(f.batch) > 0 ? Number(f.batch) * MINUTE : Infinity, started = Date.now(), seen = new Map();
-  let looked = 0, changed = new Map();
+  let looked = 0, changed = new Map(), beat = new Map();
   // Started again after a wake-up it goes on counting, or an agent that hangs would get a new start each time. After a longer break it starts over.
   const was = L.readJson(path.join(dir, 'members', 'monitor.json')) || {};
   const since = Number(was.since) > 0 && Number(was.waitUntil) > started - 10 * MINUTE ? Number(was.since) : started;
@@ -447,11 +535,13 @@ function monitor() {
     const t0 = Date.now(), all = L.posts(dir);
     if (L.isClosed(all)) return console.log('Board closed.');
     if (!f.manager && all.some(p => p.n > head && p.from === 'coordinator' && /^HANDOFF /.test(p.text))) return console.log('This batch was handed over.');
-    if (t0 - looked > 15000) {
+    if (t0 - looked > Math.min(15000, held / 4)) {
       looked = t0;
       if (!f.manager) L.setMember(dir, 'monitor', { waitUntil: t0 + 60000 });
       // Saved files are the best sign of work. Talk is not.
       for (const m of L.members(dir)) {
+        const signs = [path.join(dir, 'beat', m.name), ...L.ownedFiles(dir, [`checks-${m.name}`, `shots-${m.name}`]).map(x => x.file)];
+        beat.set(m.name, Math.max(0, ...signs.map(x => { try { return Math.min(fs.statSync(x).mtimeMs, t0); } catch { return 0; } })));
         changed.set(m.name, Math.max(0, ...[L.projectOf(dir), m.root].filter(Boolean).flatMap(r => L.ownedFiles(r, m.owns)).map(x => Math.min(x.changed, t0))));
       }
     }
@@ -462,6 +552,11 @@ function monitor() {
     if (t0 - moved > progress && !others.some(busy)) {
       return console.log(`No progress for ${Math.round((t0 - moved) / MINUTE)} minutes: no file saved, nothing built, nothing checked, whatever the posts say. ` +
         (f.manager ? 'Stop this coordinator and start a fresh one from the board. Work that passed is in saves/, one folder per owner.' : `Find out who is going in circles and replace it, or set the task aside. ${AGAIN}`));
+    }
+    const s = shift(), over = s?.since ? t0 - s.since : 0;
+    if (over > (f.manager ? 1.75 : 1) * SHIFT && t0 - s.told > 30 * MINUTE) {
+      L.change(shiftFile, { told: t0 });
+      return console.log(f.manager ? `This batch has run for ${hours(over)}, far too long for one team. Tell its coordinator to hand over now; if it does not, stop it, run handoff yourself, and start a fresh one.` : `${overtime()} Until then start the monitor again.`);
     }
     if (f.manager) return setTimeout(tick, 5000);
     if (t0 - started > batch) return console.log('The time for this batch is up. Start nothing new. Let what is nearly done finish, then run handoff.');
@@ -488,8 +583,8 @@ function monitor() {
       console.log(`${m.name} is needed but has finished. If this post asks it for something, resume it with SendMessage and include the post. ${AGAIN}`);
       return print(missed);
     }
-    const said = name => Math.max(since, L.member(dir, name)?.acted || 0, ...all.filter(p => p.from === name).slice(-1).map(p => Date.parse(p.time)), changed.get(name) || 0);
-    const idle = t0 - Math.max(since, ...here.map(m => m.acted || 0), all.length ? Date.parse(all[all.length - 1].time) : 0, ...changed.values());
+    const said = name => Math.max(since, L.member(dir, name)?.acted || 0, L.member(dir, name)?.stalled || 0, beat.get(name) || 0, ...all.filter(p => p.from === name).slice(-1).map(p => Date.parse(p.time)), changed.get(name) || 0);
+    const idle = t0 - Math.max(since, ...here.map(m => m.acted || 0), all.length ? Date.parse(all[all.length - 1].time) : 0, ...changed.values(), ...beat.values());
     // An agent that is refused the shell can never post, so silence is its only sign.
     const missing = here.filter(m => {
       if (!seen.has(m.name)) seen.set(m.name, t0);
@@ -509,6 +604,8 @@ function monitor() {
         ? `@coordinator STALL: ${missing.map(m => m.name).join(', ')} never reached the board. It may not be running, or not be allowed to run commands. Teammates may be waiting for it.`
         : holding.length ? `@coordinator STALL: ${holding.map(m => m.name).join(', ')} silent for ${Math.round((t0 - Math.min(...holding.map(m => said(m.name)))) / 1000)}s while others wait, and no file saved. It may be hung.`
         : `@coordinator STALL: no post for ${Math.round(idle / 1000)}s. ` + here.map(m => `${m.name} is ${m.state}`).join(', ');
+      // Told once. Again only after as long a silence as the first.
+      for (const m of holding) L.setMember(dir, m.name, { stalled: t0 });
       L.post(dir, 'monitor', text);
       return console.log(text);
     }
@@ -539,6 +636,7 @@ else if (cmd === 'read') {
 else if (cmd === 'task') task();
 else if (cmd === 'member') member();
 else if (cmd === 'handoff') handoff();
+else if (cmd === 'reopen') reopen();
 else if (cmd === 'close') close();
 else if (cmd === 'takeover') takeover();
 else if (cmd === 'monitor') monitor();

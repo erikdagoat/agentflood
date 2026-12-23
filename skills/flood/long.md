@@ -1,5 +1,7 @@
 # Long runs
 
+**Sent here by `handoff`, in the middle of a job?** The board exists and the old team is gone. You are the manager from now on. Do step 1 to 3 under "When a coordinator finishes" below, then start the next batch. If the work is in the project folder itself and not in a separate copy, go on there, and commit only if the user allowed commits; tell them in one line if a lot of work is not committed yet.
+
 For jobs of many hours. One coordinator cannot do that: its memory fills up with old messages and it gets worse. So the work goes in **batches**. Each batch has a fresh coordinator that runs a team for an hour or two, writes a short handoff and finishes. Everything that has to last is on the board and in the files, never in anybody's head.
 
 You, in this chat, are the **manager**. You start one coordinator after another, watch for real progress, and run the final checks. You never read the agents' posts or start workers yourself. That keeps this chat small for days.
@@ -15,7 +17,7 @@ You, in this chat, are the **manager**. You start one coordinator after another,
 
 ## Each batch
 
-Start one `agentflood:coordinator` agent in the background, on your own model, with: the absolute board path, `BOARD` written out, `coordinator:<key>`, the user's request word for word, the folder to work in, the batch number, and for the first batch the other `name:key` pairs. Nothing else: it reads the rest from the board.
+Start one `agentflood:coordinator` agent in the background, on your own model, with: the absolute board path, `BOARD` written out, `coordinator:<key>`, the user's request word for word, the folder to work in, the batch number, whether it is the last batch, and for the first batch the other `name:key` pairs. Nothing else: it reads the rest from the board.
 
 Start the manager's watch in the background:
 
@@ -36,4 +38,4 @@ If the user gives new instructions, turn them into tasks on the board. The next 
 
 ## End
 
-When only checked, set-aside and waiting tasks are left, run one last batch for the set-aside ones on the strongest model you may use. Then follow "Close" and "Report" in `SKILL.md`: your own test run, the fresh reviewer for risky work, `BOARD close`. Leave the result on `flood/<id>` and tell the user how to look at it and how to merge it. Do not merge or push yourself.
+When only checked, set-aside and waiting tasks are left, run one last batch: the set-aside tasks on the strongest model you may use, and then the attackers (see "Close" in `SKILL.md`). Then follow "Close" and "Report" in `SKILL.md`: your own test run, `BOARD close`. Leave the result on `flood/<id>` and tell the user how to look at it and how to merge it. Do not merge or push yourself.

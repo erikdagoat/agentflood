@@ -34,7 +34,7 @@ function checkBoard(dir) {
   let real = project;
   try { real = fs.realpathSync(project); } catch {}
   if (!inside(real, process.cwd()) && !inside(process.cwd(), real)) stop('it belongs to another project; run this from the project folder');
-  const link = [parent, full, ...['posts', 'members', 'tasks', 'saves', 'turn.json', 'meta.json', 'plan.json', '.gitignore'].map(f => path.join(full, f))].find(isLink);
+  const link = [parent, full, ...['posts', 'members', 'tasks', 'saves', 'turn.json', 'shift.json', 'beat', 'meta.json', 'plan.json', '.gitignore'].map(f => path.join(full, f))].find(isLink);
   if (link) stop(`${path.basename(link)} is a link`);
 }
 
@@ -57,12 +57,12 @@ const safePost = (p, n) => ({ n, from: cleanName(p.from) || 'unknown', time: whe
 const safeMember = m => m && cleanName(m.name) ? {
   name: cleanName(m.name), state: ['active', 'killed'].includes(m.state) ? m.state : 'waiting', doing: str(m.doing), model: str(m.model), channel: cleanName(m.channel) || undefined,
   owns: texts(m.owns), root: str(m.root), read: num(m.read), arrived: m.arrived === true, waiter: num(m.waiter), waitUntil: num(m.waitUntil), busyUntil: num(m.busyUntil), busy: str(m.busy),
-  acted: num(m.acted), heard: num(m.heard), checks: Array.isArray(m.checks) ? texts(m.checks).map(cleanName) : undefined,
+  stalled: num(m.stalled), reported: num(m.reported), acted: num(m.acted), heard: num(m.heard), checks: Array.isArray(m.checks) ? texts(m.checks).map(cleanName) : undefined,
 } : null;
 // built: its owner says it is finished. done: a verifier checked it. parked: set aside, with the reason; needsUser if only the user can move it on.
 const safeTask = t => t && cleanName(t.id) ? {
   id: cleanName(t.id), owner: cleanName(t.owner), group: str(t.group) || 'Other', title: str(t.title) || '', check: str(t.check), built: when(t.built), done: when(t.done),
-  parked: str(t.parked) || undefined, needsUser: t.needsUser === true, dropped: str(t.dropped) || undefined, fails: num(t.fails) || 0,
+  hit: t.hit === true, parked: str(t.parked) || undefined, needsUser: t.needsUser === true, dropped: str(t.dropped) || undefined, fails: num(t.fails) || 0,
 } : null;
 
 function numbers(dir) {
@@ -193,6 +193,8 @@ function mentions(text, name, names = []) {
 }
 
 const isVerifier = name => /^verifier(\d+|-[\w-]+)?$/.test(cleanName(name));
+// Comes in fresh when everything is checked, and tries to break it.
+const isAttacker = name => /^attacker(\d+|-[\w-]+)?$/.test(cleanName(name));
 // What a post announces. A post that says both PASS and FAIL is a FAIL, but "0 FAILED" is none.
 const fails = text => /\bFAIL(ED|S|URES?)?\b/.test(text.replace(/\b(0|no|zero|without( any)?)\s+FAIL(ED|S|URES?)?\b|\bFAIL(ED|S|URES?)?\s*[:=]?\s*0\b/gi, ''));
 const verdict = text => (fails(text) ? 'FAIL' : /\bNOT CHECKED\b/.test(text) ? 'NOT CHECKED' : /\bPASS(ED)?\b/.test(text) ? 'PASS' : '');
@@ -251,5 +253,5 @@ function save(dir, label, owns, root = projectOf(dir)) {
 
 module.exports = {
   checkBoard, writeNew, readJson, isRemote, inside, visible, callsChannel, setTask, tasks, taskExists, member, fs, path, postsDir, posts, post, numbers, setMember, members, change, title,
-  mentions, cleanName, str, newKey, hasKey, isVerifier, verdict, isBlocked, isClosed, ownPath, clash, projectOf, ownedFiles, save,
+  mentions, cleanName, str, newKey, hasKey, isVerifier, isAttacker, verdict, isBlocked, isClosed, ownPath, clash, projectOf, ownedFiles, save,
 };

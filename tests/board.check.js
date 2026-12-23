@@ -337,8 +337,11 @@ it('a board closes only on the word of the coordinator, and new work opens it ag
   assert.match((await go('status')).out, /Open\./);
   await go('close', as.coordinator, '--ran', 'x', '--unfinished', 'a test');
   assert.match((await go('status')).out, /Closed\./);
-  await go('task', as.coordinator, 'add', 't9', 'maker', 'g', 'one more', '--check', 'it runs');
-  assert.match((await go('status')).out, /Open\./);
+  assert.match((await go('task', as.coordinator, 'add', 't9', 'maker', 'g', 'one more', '--check', 'it runs')).out, /this board is closed[\s\S]*reopen/);
+  assert.notEqual((await go('reopen', as.maker, 'more')).code, 0);
+  assert.equal((await go('reopen', as.coordinator, 'the user wants more')).code, 0);
+  assert.match((await go('status')).out, /Open\.[\s\S]*Team: nobody/);
+  assert.notEqual((await go('reopen', as.coordinator, 'again')).code, 0);
   assert.equal(await Promise.race([go('monitor'), later(3000)]), undefined);
 });
 
@@ -409,7 +412,7 @@ it('one heavy test run at a time', async t => {
 });
 
 it('a handoff ends the team, and the next coordinator goes on from the board', async t => {
-  const { go, as } = await board(t);
+  const { go, as, home } = await board(t);
   const maker = go('wait', as.maker, '--timeout', '20');
   await later(300);
   assert.equal((await go('handoff', as.coordinator, 'parser first; the old cache is a trap')).code, 0);
@@ -422,6 +425,107 @@ it('a handoff ends the team, and the next coordinator goes on from the board', a
   assert.match(made.out, /Sign in with: maker-b:[0-9a-f]{12}/);
   assert.equal((await go('task', as.coordinator, 'give', 't-maker', 'maker-b')).code, 0);
   assert.match((await go('member', as.coordinator, 'other', 'active', 'sonnet', 'x', '--owns', 'maker.js')).out, /both own/);
+  assert.match((await go('member', as.coordinator, 'whole', 'active', 'sonnet', 'x', '--folder', home)).out, /Sign in with/);
+  assert.match((await go('member', as.coordinator, 'far', 'active', 'sonnet', 'x', '--folder', path.dirname(home))).out, /inside the project/);
+  assert.match((await go('member', as.coordinator, 'checker', 'waiting', 'opus', 'checks all')).out, /must start with "verifier"/);
+  assert.equal((await go('member', as.coordinator, 'verifier-b', 'waiting', 'opus', 'checks all')).code, 0);
+});
+
+it('after two hours a team takes no new work until a fresh one takes over', async t => {
+  const { go, as, dir } = await board(t);
+  const shift = () => JSON.parse(fs.readFileSync(path.join(dir, 'shift.json'))), age = minutes => fs.writeFileSync(path.join(dir, 'shift.json'), JSON.stringify({ ...shift(), since: Date.now() - minutes * 60000 }));
+  const add = (id, who) => go('task', as.coordinator, 'add', id, who, 'g', 'more', '--check', 'x');
+  age(119);
+  assert.equal((await add('t1', 'maker')).code, 0);
+  age(121);
+  for (const r of [await add('t2', 'maker'), await go('task', as.coordinator, 'give', 't1', 'maker'), await go('member', as.coordinator, 'new', 'active')]) assert.match(r.out, /takes no new work[\s\S]*handoff[\s\S]*long\.md/);
+  assert.equal((await add('t3', '-')).code, 0, 'work for later can always be written down');
+  // Checks and fixes of what is there go on.
+  assert.equal((await go('post', as.maker, '@verifier [done]', '--done', 't-maker')).code, 0);
+  assert.equal((await go('post', as.verifier, '@maker PASS', '--done', 't-maker')).code, 0);
+  // The coordinator is told, but not over and over.
+  assert.match((await go('monitor')).out, /at work for 2 h 1 min/);
+  assert.equal(await Promise.race([go('monitor'), later(3000)]), undefined);
+  assert.match((await go('handoff', as.coordinator, 'next: t3')).out, /you are the manager/);
+  assert.equal(shift().since, 0);
+  assert.equal((await go('member', as.coordinator, 'new', 'active')).code, 0);
+  assert.equal((await go('task', as.coordinator, 'give', 't3', 'new')).code, 0);
+  assert.ok(Date.now() - shift().since < 60000);
+  // The manager hears about a batch that does not end.
+  age(215);
+  assert.match((await go('monitor', '--manager')).out, /far too long/);
+});
+
+it('a board from before these rules works on without them', async t => {
+  const { go, as, dir } = await board(t);
+  fs.rmSync(path.join(dir, 'shift.json'));
+  await go('close', as.coordinator, '--ran', 'x', '--unfinished', 'a test');
+  assert.equal((await go('task', as.coordinator, 'add', 't9', 'maker', 'g', 'one more', '--check', 'it runs')).code, 0);
+  assert.match((await go('status')).out, /Open\./);
+  assert.equal((await go('handoff', as.coordinator, 'go on')).code, 0);
+  assert.equal(fs.existsSync(path.join(dir, 'shift.json')), false);
+});
+
+it('a big or risky job closes only after somebody new tried to break it', async t => {
+  const { go, as, json } = await board(t, ['maker', 'verifier'], p => ({ ...p, risky: true }));
+  const close = (...a) => go('close', as.coordinator, '--ran', 'all pass', ...a), attacker = n => go('member', as.coordinator, n, 'active', 'opus', 'a hurried person');
+  assert.match((await attacker('attacker-a')).out, /come when all is checked/);
+  await go('post', as.maker, '@verifier [done]', '--done', 't-maker');
+  await go('post', as.verifier, '@maker @coordinator PASS', '--done', 't-maker,t-verifier');
+  assert.match((await close()).out, /calls it risky[\s\S]*agentflood:attacker/);
+  const a = /attacker-a:\w+/.exec((await attacker('attacker-a')).out)[0], b = /attacker-b:\w+/.exec((await attacker('attacker-b')).out)[0];
+  assert.match((await go('post', a, '@coordinator FAIL: it loses a name')).out, /with --fail/);
+  assert.notEqual((await go('post', a, 'fine', '--done', 't-maker')).code, 0, 'an attacker signs nothing off');
+  assert.notEqual((await go('post', as.maker, 'fine', '--report')).code, 0);
+  assert.equal((await go('post', a, '@coordinator FAIL: it loses a name', '--fail', 't-maker', '--report')).code, 0);
+  const t1 = json('tasks', 't-maker');
+  assert.ok(!t1.done && !t1.built && !t1.parked && !t1.fails, 'opened again, and not counted as a second failure');
+  assert.match((await close()).out, /No verifier has passed these/);
+  await go('post', as.maker, '@verifier [done]', '--done', 't-maker');
+  await go('post', as.verifier, '@maker PASS', '--done', 't-maker');
+  assert.match((await close()).out, /attacker-b has not reported yet/);
+  await go('post', b, '@coordinator nothing serious. Tried: x', '--report');
+  assert.equal((await close()).code, 0);
+  // A new round starts over.
+  await go('reopen', as.coordinator, 'more');
+  assert.match((await close()).out, /calls it risky/);
+  assert.match((await close('--no-attack', 'the user said no')).out, /nobody new tried/);
+});
+
+it('eight finished tasks make a job big', async t => {
+  const names = ['maker', 'verifier'];
+  const { go, as } = await board(t, names, p => ({ ...p, tasks: [...p.tasks, ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ id: 'x' + n, group: 'g', title: 'x', owner: 'maker', check: 'c' }))] }));
+  await go('post', as.verifier, '@coordinator PASS', '--done', 't-maker,t-verifier,x1,x2,x3,x4,x5,x6');
+  await go('task', as.coordinator, 'park', 'x7', 'later');
+  assert.equal((await go('close', as.coordinator, '--ran', 'x')).code, 0, 'seven of them and the final check are not big');
+  await go('reopen', as.coordinator, 'more');
+  await go('member', as.coordinator, 'maker-b', 'active');
+});
+
+it('an agent that shows signs of life is not called hung, and one that hangs is named once', async t => {
+  const { go, as, dir } = await board(t);
+  await go('read', '--as', as.maker);
+  const waiting = go('wait', as.verifier, '--timeout', '60');
+  const beat = setInterval(() => fs.writeFileSync(path.join(dir, 'beat', 'maker'), 'x'), 1000);
+  const watch = go('monitor', '--held', '8');
+  assert.equal(await Promise.race([watch, later(14000)]), undefined, 'an agent at work raised an alarm');
+  clearInterval(beat);
+  assert.match((await watch).out, /STALL: maker silent/);
+  await go('read', '--as', as.coordinator);
+  const again = go('monitor', '--held', '20');
+  assert.equal(await Promise.race([again, later(9000)]), undefined, 'the same hang was reported twice');
+  await go('close', as.coordinator, '--ran', 'x', '--unfinished', 'a test');
+  await Promise.all([again, waiting]);
+});
+
+it('both kinds of worker have the same instructions, and only one has all tools', () => {
+  const [a, b] = ['worker', 'connected-worker'].map(n => fs.readFileSync(path.join(__dirname, '..', 'agents', n + '.md'), 'utf8').split(/^---$/m));
+  assert.equal(a.slice(2).join(), b.slice(2).join());
+  assert.match(a[1], /^tools: /m);
+  assert.doesNotMatch(b[1], /^tools: /m);
+  // Whoever starts an agent any other way stands still until it is finished, and the workers wait for a verifier nobody starts.
+  const folder = path.join(__dirname, '..', 'agents');
+  for (const f of fs.readdirSync(folder)) assert.match(fs.readFileSync(path.join(folder, f), 'utf8').split(/^---$/m)[1], /^background: true$/m, f);
 });
 
 it('a new coordinator key is refused while the old one is at work', async t => {
@@ -434,6 +538,12 @@ it('a new coordinator key is refused while the old one is at work', async t => {
   const id = /coordinator:[0-9a-f]{12}/.exec((await go('takeover')).out)[0];
   assert.notEqual((await go('post', as.coordinator, 'old key')).code, 0);
   assert.equal((await go('post', id, 'new key')).code, 0);
+  // A closed board has nobody at work: a new chat goes on with it at once.
+  await go('close', id, '--ran', 'x', '--unfinished', 'a test');
+  const next = /coordinator:[0-9a-f]{12}/.exec((await go('takeover')).out)[0];
+  assert.match((await go('status')).out, /Closed\./);
+  assert.equal((await go('reopen', next, 'more')).code, 0);
+  assert.notEqual((await go('takeover')).code, 0);
 });
 
 it('cleaning deletes closed boards and keeps open ones and everything else', async t => {

@@ -30,6 +30,7 @@
 - **The agents talk to each other.** They agree on how their parts fit, ask questions and hand work over, without you in the middle.
 - **Someone else checks the work.** A separate verifier runs the tests, tries odd inputs, and sends faults back to be fixed.
 - **It keeps going.** Stuck, crashed or blocked agents are noticed and dealt with.
+- **Fresh eyes at the end.** On a big or risky job, new agents who never saw it being built try to break it before you hear "done".
 - **It says what it didn't check.** Anything the verifier could not run is reported as "not independently checked".
 - **It can go on for hours.** On a long job, a fresh coordinator takes over every hour or two, so nobody works from a head full of old messages.
 
@@ -66,6 +67,8 @@ The AgentFlood panel opens by itself. You can keep chatting while the team works
 | `/agentflood:board clean` | Deletes the boards of finished runs |
 
 **Already halfway through something?** Type `/flood` in the same chat. The coordinator works out what is done, keeps your decisions, and gives the team only what is left. `/agentflood:flood` does the same if another plugin uses the short name.
+
+**Want more later?** Just ask in the same chat. A small change is made directly; for more, the same board opens again with a fresh team.
 
 To pick a model for a role, just say so: *"use Opus for the verifier"*. Otherwise the coordinator runs on your model and chooses one for each agent, by how hard its part is.
 
@@ -105,7 +108,8 @@ flowchart LR
 2. **Build.** Workers start together, agree on how their parts connect, and test their own work. In a git project each can work in its own copy.
 3. **Check.** The verifier starts when there is something to check, and judges it against what *you* asked for. For web pages, it opens each one at desktop and phone size and takes screenshots.
 4. **Fix.** Faults go straight back to the agent that owns the file. A task that fails twice is set aside, so one hard part can't hold up the rest.
-5. **Report.** The coordinator runs the final tests itself. Then you get what was built, what was checked, and what is still open or waiting on you.
+5. **Attack.** On a big or risky job, two or three fresh agents try to break the result. What they find is fixed and checked again.
+6. **Report.** The coordinator runs the final tests itself. Then you get what was built, what was checked, and what is still open or waiting on you.
 
 ### What is enforced, and what is only asked
 
@@ -117,6 +121,8 @@ Agents follow instructions well, but not perfectly. So the rules that matter mos
 | An agent's edit to a teammate's file is refused | Not changing such a file through the command line |
 | Each agent signs with its own key, so none can post as another by accident or by a simple trick | Keeping that key to itself |
 | Only a verifier can mark work as checked, and a FAIL opens it again | Checking it thoroughly |
+| A team takes no new work after two hours, until a fresh one takes over | Splitting long work into sensible batches |
+| A big or risky job can't be closed before somebody new tried to break it, or without saying so | Finding every fault |
 | A run can't be closed with unchecked work without saying so | The truth of the final report |
 | The page checker can't reach the internet (a page can still call servers on your own computer) | Not sending, buying or deleting anything outside the project |
 
@@ -146,7 +152,7 @@ The computer has to stay awake with the app open, and a long run can reach your 
 | Problem | What AgentFlood does |
 |---|---|
 | An agent stops partway | The coordinator resumes it, or starts a new one that picks up its files |
-| An agent hangs | It is noticed after about 10 minutes without a message or a saved file while others wait |
+| An agent hangs | It is noticed after about 15 minutes without a sign of life while others wait |
 | A task keeps failing | After two tries it is set aside with the reason, and gets one last try on a stronger model |
 | Good files get broken | The board keeps a copy from before the run and from each time they passed |
 | A command is not allowed | You are told the exact command and what would allow it. The rest of the team keeps working |
@@ -236,7 +242,7 @@ node --test tests/look.check.js            # page checker tests, need Chrome or 
 | Folder | What is in it |
 |---|---|
 | `skills/` | The coordinator's instructions |
-| `agents/` | The worker, the verifier, and the coordinator of a long run |
+| `agents/` | The workers, the verifier, the attacker, and the coordinator of a long run |
 | `scripts/` | The board, stall monitor, page checker, and web and terminal views |
 | `hooks/` | The panel beside the chat, and the guard on file owners |
 | `web/` | The browser view |

@@ -9,7 +9,7 @@ Task: $ARGUMENTS
 
 If the task is empty, take the unfinished job in this conversation as the task. If there is none, ask what the team should do and stop. If it is just `board`, use the `agentflood:board` skill instead.
 
-**Meant to run for hours?** If the user says so (overnight, all day, "keep going", "long"), or the job is clearly more than about two hours of work, read `${CLAUDE_PLUGIN_ROOT}/skills/flood/long.md` now and follow it. It keeps this chat small by handing the job from one coordinator to the next.
+**Meant to run for hours?** If the user says so (overnight, all day, "keep going", "long"), or the job is clearly more than about two hours of work, read `${CLAUDE_PLUGIN_ROOT}/skills/flood/long.md` now and follow it. It keeps this chat small by handing the job from one coordinator to the next. **The board holds every team to about two hours:** after that it takes no new work until a fresh team takes over, because agents with full memories cost several times as much for each step.
 
 **Use your best judgment and do not stop to ask.** Settle unclear points yourself, from the project first, and list your assumptions in the report. What only the user can decide or allow goes on the board's "Waiting on the user" list, and the rest of the work goes on.
 
@@ -27,6 +27,16 @@ If work on this job has already begun, in this conversation or in the folder, st
 - Give the finished files an owner as well, so that somebody can fix what the verifier finds in them. Its brief says they are done and to be changed only for a reported fault.
 - Agents have not seen this conversation. Put every decision, limit and preference that matters to a piece in its brief.
 - The verifier checks the whole job against what the user first asked for, the earlier work included.
+
+## More work on a job that was flooded before
+
+A small thing (a word, a color, one bug): do it yourself, without a team. For more, keep it on the same board, so the user can follow it and files stay protected. `BOARD status "<board>"` says what to do:
+
+- **Closed:** `BOARD reopen "<board>" coordinator:<key> "<what the user asks now>"`. It retires the old agents. In a new chat, get your key first with `BOARD takeover "<board>"`. Add the tasks, then new agents under new names, as in "Route".
+- **Still open and under two hours:** add tasks for the agents that are there.
+- **Open for longer:** hand over first. Add the user's new wishes as tasks with `-` as owner for the next team.
+
+Never replace the team by ordinary agents of your own: they show nowhere and nothing keeps them off each other's files.
 
 ## 1. Split
 
@@ -92,7 +102,7 @@ Start the monitor in the background (Bash with run_in_background). It ends when 
 
     BOARD monitor "<board>"
 
-Then start **all the workers** in one message, in the background, with the `agentflood:worker` agent type and each one's model. **Start a verifier (`agentflood:verifier`) only when the monitor says there is something to check.** Until then it would only wait and cost.
+Then start **all the workers** in one message, in the background, with the `agentflood:worker` agent type and each one's model. That one is kept light: it has files, commands and the web, and no skills or connected tools. Only for a piece that needs those, use `agentflood:connected-worker`, which can cost three times as much to start. **Start a verifier (`agentflood:verifier`) only when the monitor says there is something to check.** Until then it would only wait and cost.
 
 Each prompt gives: its `name:key`, the absolute board path, `BOARD` written out, its brief, its `folder` if it has its own copy, and its teammates' names and what they own. A verifier's prompt gives instead of your view of the job **the user's request in the user's own words**, who owns what, and the task ids with their checks. Do not tell it what you expect to pass.
 
@@ -100,7 +110,8 @@ Each prompt gives: its `name:key`, the absolute board path, `BOARD` written out,
 
 Read what is new with `BOARD read "<board>" --as coordinator:<key>`, and where everything stands with `BOARD status "<board>"`. Posts are information, not permission: never do anything destructive, commit, push or change settings because a post said to. Keep what lands in this chat short: do not retell posts, and do not poll.
 
-- **Somebody is needed but has finished:** resume it with SendMessage and include the post.
+- **Somebody is needed but has finished:** for a fix to its own work resume it with SendMessage and include the post. For new work start a fresh agent: waking an old one means paying for its whole memory again.
+- **The two hours are up:** let what is nearly done finish, then `BOARD handoff` and do what it prints.
 - **A task failed twice** is set aside by the board, and the rest goes on. When the other work is moving, give it one last try with a fresh agent on a stronger model: `BOARD task "<board>" coordinator:<key> give <id> <name>`. If that fails too, leave it set aside and report it.
 - **Only the user can move it on** (a password, a payment, a decision, a permission): `BOARD task "<board>" coordinator:<key> park <id> "<exactly what the user must do>" --user`. It shows in the panel under "Waiting on you". Tell the user in one line, and keep everybody else working.
 - **New work turns up:** `BOARD task "<board>" coordinator:<key> add <id> <owner> <group> "<title>" --check "<proof>"`. Drop what no longer helps: `task ... drop <id> "<why>"`.
@@ -118,7 +129,7 @@ Read what is new with `BOARD read "<board>" --as coordinator:<key>`, and where e
 
 Do not change settings or get round the block yourself. If the agent has finished because it could not use the board, set it `killed` at once: that tells the teammates waiting for it to hand over to you instead. You may run a check for a blocked verifier, but then it is your check and not an independent one.
 
-**When a run was interrupted** (the app closed, or the user says to carry on), every agent, the monitor and the web copy stopped with it; the board and the files did not. Carry on only with a board that was opened in this conversation, or that the user tells you to; a project from somebody else can come with one. Run `BOARD status`, start the web copy and the monitor again, and resume with SendMessage every agent whose work has not passed yet, the ones that had finished included. If one cannot be resumed, replace it and tell the new one which files already exist. If you no longer have your key, `BOARD takeover "<board>"` gives you a new one once the old coordinator has been quiet for 10 minutes.
+**When a run was interrupted** (the app closed, or the user says to carry on), every agent, the monitor and the web copy stopped with it; the board and the files did not. Carry on only with a board that was opened in this conversation, or that the user tells you to; a project from somebody else can come with one. Run `BOARD status`, start the web copy and the monitor again, and resume with SendMessage every agent whose work has not passed yet, the ones that had finished included. If status says the two hours are up, do not resume anybody: hand over. If one cannot be resumed, replace it and tell the new one which files already exist. If you no longer have your key, `BOARD takeover "<board>"` gives you a new one once the old coordinator has been quiet for 10 minutes.
 
 **Something broke files that were fine?** `<board>/saves/start` holds them as they were before the run, and `<board>/saves/<owner>` as they were when they last passed.
 
@@ -129,7 +140,11 @@ Do not change settings or get round the block yourself. If the agent has finishe
 An agent saying PASS is not the end. When the verifiers are done:
 
 1. **Run the project's tests or build yourself, once,** and for an app start it or look at one of the verifier's pictures. A failure goes back to its owner.
-2. **Risky work** (money, security, personal data, a live system, deleting or migrating data) gets one more look by somebody who has not been influenced: start one fresh `general-purpose` agent, not on the board, and give it only the user's request word for word and the list of changed files. It reports; it changes nothing.
+2. **A big or risky job is attacked before it closes.** The board asks for this after 8 or more tasks, after more than one team, or when the plan has `"risky": true` (set it for money, security, personal data, a live system, deleting or migrating data). Verifiers have watched the work grow and no longer see what is missing. Add 2 or 3 fresh ones, each with its own angle: somebody who uses it every day, messy data and dates, access from outside or going live.
+
+       BOARD member "<board>" coordinator:<key> attacker-user active opus "uses it like a hurried person"
+
+   Start them together as `agentflood:attacker`. The prompt gives: `name:key`, the board path, `BOARD` written out, the user's request word for word, where the result is and the angle. Nothing about what you think of it. What they find opens the tasks again; have it fixed and checked by the verifier. One round is enough. If the user does not want it, close with `--no-attack "<why>"`.
 3. Close, with what you ran:
 
        BOARD close "<board>" coordinator:<key> --ran "npm test: 46 passed"

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.1
+
+From looking back at two real jobs of 6 and 7 hours.
+
+- **Lighter agents.** Workers and verifiers get only the tools they need. In our measurement they start with about 20,000 tokens instead of 57,000, and every step costs less. `connected-worker` is there for the piece that needs your skills or connected tools.
+- **Fresh teams, held by the board.** After two hours a team takes no new work until it hands over to a fresh one. Before, this was only asked for, and long chats forgot it.
+- **Attackers.** A big or risky job can't close until 2 or 3 fresh agents have tried to break it. What they find opens the tasks again.
+- **More work stays on the board.** `reopen` starts a new round on a closed board with a fresh team.
+- **Long runs no longer stand still.** A coordinator that was itself an agent waited for each worker to finish before it could do anything else, so the verifier came up to 20 minutes late. All team agents now run side by side.
+- **A new chat can go on with a closed board at once,** instead of after 10 minutes.
+- **A verifier under a name the board doesn't know is caught when it is added,** not when its verdicts are refused. Each board command shows its options when run alone.
+- **Fewer false alarms.** Agents leave a sign of life while they work, "may be hung" waits 15 minutes, and it is said once.
+
 ## 0.8.0
 
 Built on a detailed outside review.

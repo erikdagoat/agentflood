@@ -61,7 +61,7 @@ export function isClosed(posts: Post[]): boolean {
 
 // Which board a command is for, and who signed it.
 export function boardCommand(command: string): { verb: string; dir: string; signer: string } | null {
-  const found = /board\.js["']?\s+(setup|post|read|wait|turn|monitor|status|task|member|handoff)\s+(?:"([^"\n]+)"|'([^'\n]+)'|(\S+))/.exec(command)
+  const found = /board\.js["']?\s+(setup|post|read|wait|turn|monitor|status|task|member|handoff|reopen|close)\s+(?:"([^"\n]+)"|'([^'\n]+)'|(\S+))/.exec(command)
   const dir = (found?.[2] ?? found?.[3] ?? found?.[4] ?? '').replace(/\\/g, '/').replace(/\/+$/, '')
   if (!/(^|\/)\.agentflood\/[\w-]+$/.test(dir) || dir.startsWith('//')) return null
   // The signature comes before any message.
@@ -85,7 +85,8 @@ export function forbidden(file: string, me: string, dir: string): string | null 
   const board = `${dir.toLowerCase()}/`
   if (path.startsWith(`${board}checks-`) || path.startsWith(`${board}shots`)) return null
   if (path.startsWith(board)) return `is part of the board, which only its command may change. For scripts of your own use ${dir}/checks-${me}/`
-  if (/^verifier(\d+$|-|$)/.test(me)) return `may not be changed by a verifier. Report the fault to its owner. For test scripts of your own use ${dir}/checks-${me}/`
+  const role = /^(verifier|attacker)(\d+$|-|$)/.exec(me)?.[1]
+  if (role) return `may not be changed by ${role === 'verifier' ? 'a' : 'an'} ${role}. Report the fault to its owner. For test scripts of your own use ${dir}/checks-${me}/`
   return null
 }
 

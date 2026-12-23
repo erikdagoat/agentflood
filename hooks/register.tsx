@@ -30,6 +30,8 @@ export const register: Register = on => {
   let ticks = 0
   // Which agent signed which board, learned from its own board commands.
   const signed = new Map<string, { dir: string; me: string }>()
+  // When each agent last left a sign of life.
+  const beats = new Map<string, number>()
 
   on('session.start', async ($, e, next) => {
     const json = async (path: string): Promise<unknown> => {
@@ -143,6 +145,24 @@ export const register: Register = on => {
     // Nor does an agent that only looked at a board.
     if (e.agentId && !['setup', 'monitor'].includes(to.verb)) return ran
     await update($, runsAtom, all => [...all.filter(d => d !== dir), dir].slice(-20))
+    return ran
+  }).catch(($, e, next) => next(e))
+
+  // A sign of life for each agent, so that quiet work is not taken for a hang. Boards from before 0.8.1 have no place for it.
+  on('tool.call', async ($, e, next) => {
+    const who = e.agentId ? signed.get(e.agentId) : undefined
+    const sign = async () => {
+      if (!who || Date.now() - (beats.get(`${who.dir} ${who.me}`) ?? 0) < 20000) return
+      beats.set(`${who.dir} ${who.me}`, Date.now())
+      try {
+        if (await $.fs.exists(`${who.dir}/beat`)) await $.fs.write(`${who.dir}/beat/${who.me}`, String(Date.now()))
+      } catch {
+        // Only a sign of life. The work goes on without it.
+      }
+    }
+    await sign()
+    const ran = await next(e)
+    await sign()
     return ran
   }).catch(($, e, next) => next(e))
 
